@@ -65,7 +65,8 @@ int main(void)
     vlc_btree_cursor_close(cur);
 
     vlc_btree_inspect(tree, print_node_cb, &nodes_visited);
-    printf("4) Inspect completato: %d nodi visitati.\n", nodes_visited);
+    vlc_btree_stats_t st; vlc_btree_get_stats(tree, &st);
+    printf("4) Inspect: %d nodi | Cache Hits: %llu, Cache Misses: %llu\n", nodes_visited, (unsigned long long)st.cache_hits, (unsigned long long)st.cache_misses);
 
     vlc_btree_close(tree);
     remove("test_step5.db");

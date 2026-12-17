@@ -1,0 +1,11 @@
+\chapter{Ottimizzazione delle Prestazioni con Cache LRU in RAM}
+
+Sebbene le chiamate \texttt{fread} e \texttt{fwrite} sfruttino i buffer della libreria standard C, ogni operazione di attraversamento dall'alto verso il basso di un B+Tree accede ripetutamente alle stesse pagine ``calde'' (in particolare la radice e i nodi interni superiori).
+
+\section{Buffer Pool Write-Back da 64 Pagine}
+Per abbattere la latenza di I/O e il numero di chiamate di sistema, abbiamo integrato nel Pager un buffer pool interno di \textbf{64 slot} (\texttt{VLC\_BTREE\_CACHE\_CAPACITY = 64}, pari a 256 KB per istanza) gestito con politica \textbf{LRU (\textit{Least Recently Used})}:
+\begin{itemize}
+    \item \textbf{Cache Hit:} quando una pagina richiesta \`e gi\`a presente in RAM, viene copiata istantaneamente aggiornando il contatore logico \texttt{last\_used}.
+    \item \textbf{Cache Miss ed Eviction:} se la cache \`e piena, viene espulsa la pagina usata meno di recente. Se tale pagina ha il flag \texttt{dirty == 1}, viene prima riversata su disco (\textit{write-back}).
+    \item \textbf{Coerenza alla chiusura:} la funzione \texttt{vlc\_btree\_close} invoca \texttt{pager\_flush\_cache} prima di aggiornare il Superblock, garantendo che tutte le pagine sporche siano persistite su disco.
+\end{itemize}

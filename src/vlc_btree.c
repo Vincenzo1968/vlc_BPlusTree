@@ -33,6 +33,16 @@
 #define PAGE_PTR_SIZE      4U
 #define INTERNAL_CELL_SIZE (KEY_SIZE + PAGE_PTR_SIZE)
 
+#define VLC_BTREE_CACHE_CAPACITY 64U
+
+typedef struct {
+    int valid;
+    int dirty;
+    uint32_t page_num;
+    uint64_t last_used;
+    uint8_t data[VLC_BTREE_PAGE_SIZE];
+} vlc_cache_entry_t;
+
 struct vlc_btree {
     FILE *fp;
     vlc_mutex_t lock;
@@ -43,6 +53,10 @@ struct vlc_btree {
     uint32_t free_page_count;
     uint32_t record_size;
     uint64_t num_records;
+    vlc_cache_entry_t cache[VLC_BTREE_CACHE_CAPACITY];
+    uint64_t cache_clock;
+    uint64_t cache_hits;
+    uint64_t cache_misses;
 };
 
 struct vlc_btree_cursor {
@@ -147,17 +161,65 @@ static uint64_t read_u64_le(const uint8_t *buf) { uint64_t v = 0; int i; for (i 
 static void write_i64_le(uint8_t *buf, int64_t val) { write_u64_le(buf, (uint64_t)val); }
 static int64_t read_i64_le(const uint8_t *buf) { return (int64_t)read_u64_le(buf); }
 
-static vlc_btree_err_t pager_write_page(vlc_btree_t *tree, uint32_t page_num, const uint8_t *buf) {
+static vlc_btree_err_t disk_write_raw(vlc_btree_t *tree, uint32_t page_num, const uint8_t *buf) {
     long offset = (long)page_num * (long)VLC_BTREE_PAGE_SIZE;
     if (fseek(tree->fp, offset, SEEK_SET) != 0) return VLC_BTREE_ERR_IO;
     if (fwrite(buf, 1, VLC_BTREE_PAGE_SIZE, tree->fp) != VLC_BTREE_PAGE_SIZE) return VLC_BTREE_ERR_IO;
-    if (fflush(tree->fp) != 0) return VLC_BTREE_ERR_IO;
     return VLC_BTREE_OK;
 }
-static vlc_btree_err_t pager_read_page(vlc_btree_t *tree, uint32_t page_num, uint8_t *buf) {
+static vlc_btree_err_t disk_read_raw(vlc_btree_t *tree, uint32_t page_num, uint8_t *buf) {
     long offset = (long)page_num * (long)VLC_BTREE_PAGE_SIZE;
     if (fseek(tree->fp, offset, SEEK_SET) != 0) return VLC_BTREE_ERR_IO;
     if (fread(buf, 1, VLC_BTREE_PAGE_SIZE, tree->fp) != VLC_BTREE_PAGE_SIZE) return VLC_BTREE_ERR_IO;
+    return VLC_BTREE_OK;
+}
+static vlc_btree_err_t cache_acquire_slot(vlc_btree_t *tree, uint32_t page_num, uint32_t *out_slot) {
+    uint32_t i, lru_slot = 0; uint64_t min_used = UINT64_MAX;
+    for (i = 0; i < VLC_BTREE_CACHE_CAPACITY; i++) if (tree->cache[i].valid && tree->cache[i].page_num == page_num) { *out_slot = i; return VLC_BTREE_OK; }
+    for (i = 0; i < VLC_BTREE_CACHE_CAPACITY; i++) {
+        if (!tree->cache[i].valid) { *out_slot = i; return VLC_BTREE_OK; }
+        if (tree->cache[i].last_used < min_used) { min_used = tree->cache[i].last_used; lru_slot = i; }
+    }
+    if (tree->cache[lru_slot].valid && tree->cache[lru_slot].dirty) {
+        vlc_btree_err_t err = disk_write_raw(tree, tree->cache[lru_slot].page_num, tree->cache[lru_slot].data);
+        if (err != VLC_BTREE_OK) return err;
+        tree->cache[lru_slot].dirty = 0;
+    }
+    tree->cache[lru_slot].valid = 0; *out_slot = lru_slot; return VLC_BTREE_OK;
+}
+static vlc_btree_err_t pager_flush_cache(vlc_btree_t *tree) {
+    uint32_t i;
+    for (i = 0; i < VLC_BTREE_CACHE_CAPACITY; i++) {
+        if (tree->cache[i].valid && tree->cache[i].dirty) {
+            vlc_btree_err_t err = disk_write_raw(tree, tree->cache[i].page_num, tree->cache[i].data);
+            if (err != VLC_BTREE_OK) return err;
+            tree->cache[i].dirty = 0;
+        }
+    }
+    return fflush(tree->fp) == 0 ? VLC_BTREE_OK : VLC_BTREE_ERR_IO;
+}
+static vlc_btree_err_t pager_write_page(vlc_btree_t *tree, uint32_t page_num, const uint8_t *buf) {
+    uint32_t slot = 0; vlc_btree_err_t err;
+    if (page_num == 0) { if ((err = disk_write_raw(tree, 0, buf)) != VLC_BTREE_OK) return err; return fflush(tree->fp) == 0 ? VLC_BTREE_OK : VLC_BTREE_ERR_IO; }
+    if ((err = cache_acquire_slot(tree, page_num, &slot)) != VLC_BTREE_OK) return err;
+    tree->cache[slot].valid = 1; tree->cache[slot].dirty = 1; tree->cache[slot].page_num = page_num; tree->cache[slot].last_used = ++tree->cache_clock;
+    memcpy(tree->cache[slot].data, buf, VLC_BTREE_PAGE_SIZE); return VLC_BTREE_OK;
+}
+static vlc_btree_err_t pager_read_page(vlc_btree_t *tree, uint32_t page_num, uint8_t *buf) {
+    uint32_t i, slot = 0; vlc_btree_err_t err;
+    if (page_num == 0) return disk_read_raw(tree, 0, buf);
+    for (i = 0; i < VLC_BTREE_CACHE_CAPACITY; i++) {
+        if (tree->cache[i].valid && tree->cache[i].page_num == page_num) {
+            tree->cache[i].last_used = ++tree->cache_clock; tree->cache_hits++;
+            memcpy(buf, tree->cache[i].data, VLC_BTREE_PAGE_SIZE); return VLC_BTREE_OK;
+        }
+    }
+    tree->cache_misses++;
+    if ((err = disk_read_raw(tree, page_num, buf)) != VLC_BTREE_OK) return err;
+    if (cache_acquire_slot(tree, page_num, &slot) == VLC_BTREE_OK) {
+        tree->cache[slot].valid = 1; tree->cache[slot].dirty = 0; tree->cache[slot].page_num = page_num; tree->cache[slot].last_used = ++tree->cache_clock;
+        memcpy(tree->cache[slot].data, buf, VLC_BTREE_PAGE_SIZE);
+    }
     return VLC_BTREE_OK;
 }
 static vlc_btree_err_t pager_write_header(vlc_btree_t *tree) {
@@ -693,7 +755,7 @@ void vlc_btree_close(vlc_btree_t *tree)
 {
     if (tree == NULL) return;
     mutex_lock(&tree->lock);
-    if (tree->fp != NULL) { pager_write_header(tree); fclose(tree->fp); tree->fp = NULL; }
+    if (tree->fp != NULL) { pager_flush_cache(tree); pager_write_header(tree); fclose(tree->fp); tree->fp = NULL; }
     mutex_unlock(&tree->lock);
     mutex_destroy(&tree->lock);
     free(tree);
@@ -706,6 +768,7 @@ vlc_btree_err_t vlc_btree_get_stats(vlc_btree_t *tree, vlc_btree_stats_t *out_st
     out_stats->page_size = tree->page_size; out_stats->root_page = tree->root_page;
     out_stats->num_pages = tree->num_pages; out_stats->free_pages = tree->free_page_count;
     out_stats->record_size = tree->record_size; out_stats->num_records = tree->num_records;
+    out_stats->cache_hits = tree->cache_hits; out_stats->cache_misses = tree->cache_misses;
     mutex_unlock(&tree->lock);
     return VLC_BTREE_OK;
 }

@@ -41,6 +41,8 @@ typedef struct {
     uint32_t free_pages;
     uint32_t record_size;
     uint64_t num_records;
+    uint64_t cache_hits;
+    uint64_t cache_misses;
 } vlc_btree_stats_t;
 
 typedef struct {
