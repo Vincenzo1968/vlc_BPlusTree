@@ -1,5 +1,5 @@
 AC_PREREQ([2.69])
-AC_INIT(libvlcbtree, 0.1.0, vincenzo@localhost)
+AC_INIT(libvlcbtree, 0.1.0, vincenzolocicero68@gmail.com)
 AC_CONFIG_SRCDIR([src/vlc_btree.c])
 AC_CONFIG_HEADERS([config.h])
 AC_CONFIG_MACRO_DIRS([m4])
@@ -7,6 +7,7 @@ AC_CONFIG_MACRO_DIRS([m4])
 AM_INIT_AUTOMAKE([foreign subdir-objects -Wall -Werror])
 AM_SILENT_RULES([yes])
 
+: ${CFLAGS="-O3 -g"}
 AC_PROG_CC
 AM_PROG_AR
 LT_INIT([win32-dll])
