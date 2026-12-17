@@ -1,0 +1,31 @@
+\documentclass[11pt,a4paper]{report}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[italian]{babel}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage[bookmarks=true,bookmarksnumbered=true,colorlinks=true,linkcolor=blue]{hyperref}
+
+\definecolor{codebg}{rgb}{0.96,0.96,0.96}
+\lstset{
+    backgroundcolor=\color{codebg},
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    frame=single,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{gray}\itshape
+}
+
+\title{\textbf{Implementazione di un Indice B+Tree in Linguaggio C}\\
+\large Guida pratica passo-passo con Autotools e gestione su disco}
+\author{Vincenzo}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+
+\input{cap00_git.tex}
+
+\end{document}

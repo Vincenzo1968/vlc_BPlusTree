@@ -1,0 +1,13 @@
+if HAVE_PDFLATEX
+doc_DATA = manuale_vlc_btree.pdf
+
+TEX_FILES = \
+    manuale_vlc_btree.tex \
+    cap00_git.tex
+
+manuale_vlc_btree.pdf: $(TEX_FILES)
+	pdflatex -interaction=nonstopmode -halt-on-error $(srcdir)/manuale_vlc_btree.tex
+	pdflatex -interaction=nonstopmode -halt-on-error $(srcdir)/manuale_vlc_btree.tex
+
+CLEANFILES = *.aux *.log *.out *.toc manuale_vlc_btree.pdf
+endif

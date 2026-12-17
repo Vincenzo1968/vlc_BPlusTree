@@ -1,0 +1,49 @@
+\chapter*{Capitolo 0: Gestione del Progetto con Git}
+\addcontentsline{toc}{chapter}{Capitolo 0: Gestione del Progetto con Git}
+
+Questo progetto non utilizza cartelle separate per ogni singolo passaggio (come \texttt{step\_01}, \texttt{step\_02}, ecc.), ma sfrutta la cronologia di \textbf{Git} e i \textbf{Tag} per mantenere l'albero dei sorgenti sempre pulito e ordinato.
+
+\section{Consultare lo storico dei passi}
+Ogni capitolo di questo manuale corrisponde a un commit preciso (e a un tag) nel repository locale. Per visualizzare l'elenco dei passaggi completati, eseguire nella root del progetto:
+
+\begin{lstlisting}[language=bash]
+git log --oneline --decorate
+\end{lstlisting}
+
+Per elencare esclusivamente i tag corrispondenti ai vari capitoli:
+
+\begin{lstlisting}[language=bash]
+git tag -n1
+\end{lstlisting}
+
+\section{Estrarre un passo precedente in una cartella temporanea}
+Se si desidera compilare, eseguire o studiare il codice relativo a un passaggio precedente (ad esempio il Passo 1) senza modificare il lavoro attuale nella cartella principale, il comando ideale \`e \texttt{git worktree}.
+
+Supponiamo di voler estrarre il tag \texttt{v0.1-step1} nella directory temporanea \texttt{/tmp/studio\_step1}:
+
+\begin{lstlisting}[language=bash]
+git worktree add /tmp/studio_step1 v0.1-step1
+\end{lstlisting}
+
+A questo punto \`e possibile entrare nella cartella temporanea e compilare quella specifica versione in totale isolamento:
+
+\begin{lstlisting}[language=bash]
+cd /tmp/studio_step1
+autoreconf -fi
+./configure
+make -j4
+\end{lstlisting}
+
+\section{Pulizia della cartella temporanea}
+Una volta terminato lo studio o i test nella cartella temporanea, tornare nella root del progetto principale e rimuovere il worktree in modo pulito:
+
+\begin{lstlisting}[language=bash]
+cd /home/vincenzo/AAA_DATI_21042026/MyJob/Progetti/vlc_B+Tree
+git worktree remove /tmp/studio_step1
+\end{lstlisting}
+
+In alternativa, se si desidera soltanto un archivio compresso di un vecchio commit senza collegamenti Git, si pu\`o usare:
+
+\begin{lstlisting}[language=bash]
+git archive --format=tar.gz --prefix=step1/ v0.1-step1 -o /tmp/step1.tar.gz
+\end{lstlisting}
