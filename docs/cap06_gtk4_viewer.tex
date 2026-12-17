@@ -1,0 +1,18 @@
+\chapter{Visualizzatore Grafico Interattivo con GTK4 e Cairo}
+
+Per osservare dal vivo il comportamento di un B+Tree durante le operazioni di inserimento, ricerca, \textit{split}, \textit{borrowing} e \textit{merge}, abbiamo realizzato un'applicazione desktop in C utilizzando \textbf{GTK4} e la libreria grafica vettoriale \textbf{Cairo}.
+
+\section{Configurazione didattica della capienza dei nodi}
+Con record di piccole dimensioni (es. 64 byte), una singola pagina foglia da 4096 byte ospita fino a 56 chiavi, rendendo difficile visualizzare una divisione su schermo con pochi clic. Nell'esempio grafico abbiamo quindi impostato \texttt{record\_size = 900} byte: in questo modo ogni pagina foglia pu\`o contenere al massimo:
+\[
+\left\lfloor \frac{4096 - 16}{8 + 900} \right\rfloor = \mathbf{4 \text{ chiavi}}
+\]
+Ci\`o permette di provocare immediatamente uno \textit{split} gi\`a al quinto inserimento e di osservare in tempo reale il ribilanciamento delle pagine alla prima cancellazione utile.
+
+\section{Rendering dell'albero tramite \texttt{vlc\_btree\_inspect}}
+L'interfaccia grafica non accede mai ai dettagli interni della struttura \texttt{vlc\_btree}, ma utilizza esclusivamente l'API pubblica \texttt{vlc\_btree\_inspect} per raccogliere una fotografia aggiornata dei nodi:
+\begin{itemize}
+    \item I nodi interni sono disegnati in azzurro con gli archi diretti verso le rispettive pagine figlie.
+    \item I nodi foglia sono disegnati in verde, collegati orizzontalmente dai puntatori \texttt{next\_leaf}.
+    \item La ricerca di una chiave evidenzia in giallo oro la cella individuata nella pagina foglia corrispondente.
+\end{itemize}
