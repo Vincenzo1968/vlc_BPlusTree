@@ -1,12 +1,12 @@
 # libvlcbtree
 
-[![CI](https://github.com)](https://github.com)
+[![CI](https://https://github.com/actions/workflows/ci.yml/badge.svg)](https://https://github.com/actions/workflows/ci.yml)
 
-![License](https://shields.io)
-![Language](https://shields.io)
-![Platform](https://shields.io)
-![Dependencies](https://shields.io)
-![Release](https://shields.io)
+![License](https://img.shields.io/badge/License-GPLv3-blue.svg)
+![Language](https://img.shields.io/badge/Language-C11-00599C.svg)
+![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey.svg)
+![Dependencies](https://img.shields.io/badge/Dependencies-Zero%20(Optional%20GTK4)-orange.svg)
+![Release](https://img.shields.io/badge/release-v1.0.0-brightgreen.svg)
 
 **libvlcbtree** is a self-contained, thread-safe, disk-based **B+Tree** storage engine written in pure **C11** with zero mandatory external dependencies.
 
