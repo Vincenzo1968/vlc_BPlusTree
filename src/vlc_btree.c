@@ -45,6 +45,17 @@ struct vlc_btree {
     uint64_t num_records;
 };
 
+struct vlc_btree_cursor {
+    vlc_btree_t *tree;
+    uint32_t curr_page;
+    uint16_t curr_index;
+    int valid;
+    uint8_t page_buf[VLC_BTREE_PAGE_SIZE];
+};
+
+static uint32_t leaf_get_prev(const uint8_t *page);
+static vlc_btree_err_t tree_inspect_node(vlc_btree_t *tree, uint32_t page_num, uint32_t level, vlc_btree_inspect_cb cb, void *user_data);
+
 static int mutex_init(vlc_mutex_t *mtx);
 static void mutex_destroy(vlc_mutex_t *mtx);
 static void mutex_lock(vlc_mutex_t *mtx);
@@ -223,6 +234,7 @@ static void leaf_init(uint8_t *page, uint8_t is_root, uint32_t parent_page)
 
 static uint32_t leaf_get_next(const uint8_t *page) { return read_u32_le(page + 8); }
 static void leaf_set_next(uint8_t *page, uint32_t next_page) { write_u32_le(page + 8, next_page); }
+static uint32_t leaf_get_prev(const uint8_t *page) { return read_u32_le(page + 12); }
 static void leaf_set_prev(uint8_t *page, uint32_t prev_page) { write_u32_le(page + 12, prev_page); }
 
 static uint8_t *leaf_cell_ptr(uint8_t *page, uint32_t record_size, uint16_t index)
@@ -779,4 +791,196 @@ vlc_btree_err_t vlc_btree_delete(vlc_btree_t *tree, int64_t key)
         err = pager_write_header(tree);
     }
     mutex_unlock(&tree->lock); return err;
+}
+
+static vlc_btree_err_t tree_inspect_node(vlc_btree_t *tree, uint32_t page_num, uint32_t level, vlc_btree_inspect_cb cb, void *user_data)
+{
+    uint8_t buf[VLC_BTREE_PAGE_SIZE];
+    vlc_btree_err_t err = pager_read_page(tree, page_num, buf);
+    uint16_t num_keys, i;
+    int64_t *keys = NULL;
+    vlc_btree_node_info_t info;
+    if (err != VLC_BTREE_OK) return err;
+    num_keys = node_get_num_keys(buf);
+    if (num_keys > 0) {
+        keys = (int64_t *)malloc((size_t)num_keys * sizeof(int64_t));
+        if (keys == NULL) return VLC_BTREE_ERR_NOMEM;
+    }
+    memset(&info, 0, sizeof(info));
+    info.page_num = page_num;
+    info.parent_page = node_get_parent(buf);
+    info.level = level;
+    info.num_keys = num_keys;
+    if (buf[0] == NODE_TYPE_LEAF) {
+        info.is_leaf = 1;
+        info.next_leaf = leaf_get_next(buf);
+        info.prev_leaf = leaf_get_prev(buf);
+        for (i = 0; i < num_keys; i++) keys[i] = leaf_get_key(buf, tree->record_size, i);
+        info.keys = keys;
+        if (cb(&info, user_data) != 0) { free(keys); return VLC_BTREE_OK; }
+        free(keys);
+        return VLC_BTREE_OK;
+    }
+    info.is_leaf = 0;
+    for (i = 0; i < num_keys; i++) keys[i] = internal_get_key(buf, i);
+    info.keys = keys;
+    if (cb(&info, user_data) != 0) { free(keys); return VLC_BTREE_OK; }
+    free(keys);
+    for (i = 0; i <= num_keys; i++) {
+        err = tree_inspect_node(tree, internal_get_child(buf, i), level + 1U, cb, user_data);
+        if (err != VLC_BTREE_OK) return err;
+    }
+    return VLC_BTREE_OK;
+}
+
+vlc_btree_err_t vlc_btree_update(vlc_btree_t *tree, int64_t key, const void *record)
+{
+    uint8_t leaf_buf[VLC_BTREE_PAGE_SIZE];
+    uint32_t leaf_page = 0;
+    vlc_btree_err_t err;
+    uint16_t num_keys, pos;
+    if (tree == NULL || record == NULL) return VLC_BTREE_ERR_PARAM;
+    mutex_lock(&tree->lock);
+    if (tree->root_page == 0) { mutex_unlock(&tree->lock); return VLC_BTREE_ERR_NOT_FOUND; }
+    if ((err = tree_find_leaf(tree, key, &leaf_page, leaf_buf)) != VLC_BTREE_OK) { mutex_unlock(&tree->lock); return err; }
+    num_keys = node_get_num_keys(leaf_buf); pos = leaf_lower_bound(leaf_buf, tree->record_size, key);
+    if (pos >= num_keys || leaf_get_key(leaf_buf, tree->record_size, pos) != key) { mutex_unlock(&tree->lock); return VLC_BTREE_ERR_NOT_FOUND; }
+    memcpy(leaf_cell_ptr(leaf_buf, tree->record_size, pos) + KEY_SIZE, record, tree->record_size);
+    err = pager_write_page(tree, leaf_page, leaf_buf);
+    mutex_unlock(&tree->lock);
+    return err;
+}
+
+vlc_btree_err_t vlc_btree_cursor_open(vlc_btree_t *tree, vlc_btree_cursor_t **out_cursor)
+{
+    vlc_btree_cursor_t *cur;
+    if (tree == NULL || out_cursor == NULL) return VLC_BTREE_ERR_PARAM;
+    *out_cursor = NULL;
+    cur = (vlc_btree_cursor_t *)calloc(1, sizeof(vlc_btree_cursor_t));
+    if (cur == NULL) return VLC_BTREE_ERR_NOMEM;
+    cur->tree = tree;
+    *out_cursor = cur;
+    return VLC_BTREE_OK;
+}
+
+void vlc_btree_cursor_close(vlc_btree_cursor_t *cursor) { free(cursor); }
+
+vlc_btree_err_t vlc_btree_cursor_first(vlc_btree_cursor_t *cursor)
+{
+    uint32_t curr;
+    vlc_btree_err_t err;
+    if (cursor == NULL) return VLC_BTREE_ERR_PARAM;
+    mutex_lock(&cursor->tree->lock);
+    cursor->valid = 0;
+    curr = cursor->tree->root_page;
+    if (curr == 0) { mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_EOF; }
+    while (curr != 0) {
+        if ((err = pager_read_page(cursor->tree, curr, cursor->page_buf)) != VLC_BTREE_OK) { mutex_unlock(&cursor->tree->lock); return err; }
+        if (cursor->page_buf[0] == NODE_TYPE_LEAF) {
+            if (node_get_num_keys(cursor->page_buf) == 0) { mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_EOF; }
+            cursor->curr_page = curr; cursor->curr_index = 0; cursor->valid = 1;
+            mutex_unlock(&cursor->tree->lock); return VLC_BTREE_OK;
+        }
+        curr = internal_get_child(cursor->page_buf, 0);
+    }
+    mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_FORMAT;
+}
+
+vlc_btree_err_t vlc_btree_cursor_last(vlc_btree_cursor_t *cursor)
+{
+    uint32_t curr;
+    vlc_btree_err_t err;
+    if (cursor == NULL) return VLC_BTREE_ERR_PARAM;
+    mutex_lock(&cursor->tree->lock);
+    cursor->valid = 0;
+    curr = cursor->tree->root_page;
+    if (curr == 0) { mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_EOF; }
+    while (curr != 0) {
+        uint16_t nk;
+        if ((err = pager_read_page(cursor->tree, curr, cursor->page_buf)) != VLC_BTREE_OK) { mutex_unlock(&cursor->tree->lock); return err; }
+        nk = node_get_num_keys(cursor->page_buf);
+        if (cursor->page_buf[0] == NODE_TYPE_LEAF) {
+            if (nk == 0) { mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_EOF; }
+            cursor->curr_page = curr; cursor->curr_index = (uint16_t)(nk - 1U); cursor->valid = 1;
+            mutex_unlock(&cursor->tree->lock); return VLC_BTREE_OK;
+        }
+        curr = internal_get_child(cursor->page_buf, nk);
+    }
+    mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_FORMAT;
+}
+
+vlc_btree_err_t vlc_btree_cursor_seek(vlc_btree_cursor_t *cursor, int64_t key)
+{
+    vlc_btree_err_t err;
+    uint16_t nk, pos;
+    if (cursor == NULL) return VLC_BTREE_ERR_PARAM;
+    mutex_lock(&cursor->tree->lock);
+    cursor->valid = 0;
+    if (cursor->tree->root_page == 0) { mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_EOF; }
+    if ((err = tree_find_leaf(cursor->tree, key, &cursor->curr_page, cursor->page_buf)) != VLC_BTREE_OK) { mutex_unlock(&cursor->tree->lock); return err; }
+    nk = node_get_num_keys(cursor->page_buf);
+    pos = leaf_lower_bound(cursor->page_buf, cursor->tree->record_size, key);
+    if (pos < nk) { cursor->curr_index = pos; cursor->valid = 1; mutex_unlock(&cursor->tree->lock); return VLC_BTREE_OK; }
+    if (leaf_get_next(cursor->page_buf) != 0) {
+        cursor->curr_page = leaf_get_next(cursor->page_buf);
+        if ((err = pager_read_page(cursor->tree, cursor->curr_page, cursor->page_buf)) != VLC_BTREE_OK) { mutex_unlock(&cursor->tree->lock); return err; }
+        if (node_get_num_keys(cursor->page_buf) > 0) { cursor->curr_index = 0; cursor->valid = 1; mutex_unlock(&cursor->tree->lock); return VLC_BTREE_OK; }
+    }
+    mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_EOF;
+}
+
+vlc_btree_err_t vlc_btree_cursor_next(vlc_btree_cursor_t *cursor)
+{
+    vlc_btree_err_t err;
+    uint16_t nk;
+    uint32_t next_p;
+    if (cursor == NULL) return VLC_BTREE_ERR_PARAM;
+    mutex_lock(&cursor->tree->lock);
+    if (!cursor->valid) { mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_EOF; }
+    nk = node_get_num_keys(cursor->page_buf);
+    if ((uint16_t)(cursor->curr_index + 1U) < nk) { cursor->curr_index++; mutex_unlock(&cursor->tree->lock); return VLC_BTREE_OK; }
+    next_p = leaf_get_next(cursor->page_buf);
+    if (next_p == 0) { cursor->valid = 0; mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_EOF; }
+    if ((err = pager_read_page(cursor->tree, next_p, cursor->page_buf)) != VLC_BTREE_OK) { cursor->valid = 0; mutex_unlock(&cursor->tree->lock); return err; }
+    cursor->curr_page = next_p; cursor->curr_index = 0;
+    mutex_unlock(&cursor->tree->lock); return VLC_BTREE_OK;
+}
+
+vlc_btree_err_t vlc_btree_cursor_prev(vlc_btree_cursor_t *cursor)
+{
+    vlc_btree_err_t err;
+    uint32_t prev_p;
+    uint16_t nk;
+    if (cursor == NULL) return VLC_BTREE_ERR_PARAM;
+    mutex_lock(&cursor->tree->lock);
+    if (!cursor->valid) { mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_EOF; }
+    if (cursor->curr_index > 0) { cursor->curr_index--; mutex_unlock(&cursor->tree->lock); return VLC_BTREE_OK; }
+    prev_p = leaf_get_prev(cursor->page_buf);
+    if (prev_p == 0) { cursor->valid = 0; mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_EOF; }
+    if ((err = pager_read_page(cursor->tree, prev_p, cursor->page_buf)) != VLC_BTREE_OK) { cursor->valid = 0; mutex_unlock(&cursor->tree->lock); return err; }
+    nk = node_get_num_keys(cursor->page_buf);
+    if (nk == 0) { cursor->valid = 0; mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_EOF; }
+    cursor->curr_page = prev_p; cursor->curr_index = (uint16_t)(nk - 1U);
+    mutex_unlock(&cursor->tree->lock); return VLC_BTREE_OK;
+}
+
+vlc_btree_err_t vlc_btree_cursor_current(vlc_btree_cursor_t *cursor, int64_t *out_key, void *out_record)
+{
+    if (cursor == NULL) return VLC_BTREE_ERR_PARAM;
+    mutex_lock(&cursor->tree->lock);
+    if (!cursor->valid) { mutex_unlock(&cursor->tree->lock); return VLC_BTREE_ERR_EOF; }
+    if (out_key != NULL) *out_key = leaf_get_key(cursor->page_buf, cursor->tree->record_size, cursor->curr_index);
+    if (out_record != NULL) memcpy(out_record, leaf_cell_cptr(cursor->page_buf, cursor->tree->record_size, cursor->curr_index) + KEY_SIZE, cursor->tree->record_size);
+    mutex_unlock(&cursor->tree->lock); return VLC_BTREE_OK;
+}
+
+vlc_btree_err_t vlc_btree_inspect(vlc_btree_t *tree, vlc_btree_inspect_cb cb, void *user_data)
+{
+    vlc_btree_err_t err;
+    if (tree == NULL || cb == NULL) return VLC_BTREE_ERR_PARAM;
+    mutex_lock(&tree->lock);
+    if (tree->root_page == 0) { mutex_unlock(&tree->lock); return VLC_BTREE_OK; }
+    err = tree_inspect_node(tree, tree->root_page, 0, cb, user_data);
+    mutex_unlock(&tree->lock);
+    return err;
 }

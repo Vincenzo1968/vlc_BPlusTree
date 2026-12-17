@@ -27,10 +27,12 @@ typedef enum {
     VLC_BTREE_ERR_IO = -3,
     VLC_BTREE_ERR_FORMAT = -4,
     VLC_BTREE_ERR_NOT_FOUND = -5,
-    VLC_BTREE_ERR_DUPLICATE = -6
+    VLC_BTREE_ERR_DUPLICATE = -6,
+    VLC_BTREE_ERR_EOF = -7
 } vlc_btree_err_t;
 
 typedef struct vlc_btree vlc_btree_t;
+typedef struct vlc_btree_cursor vlc_btree_cursor_t;
 
 typedef struct {
     uint32_t page_size;
@@ -41,37 +43,40 @@ typedef struct {
     uint64_t num_records;
 } vlc_btree_stats_t;
 
+typedef struct {
+    uint32_t page_num;
+    uint32_t parent_page;
+    uint32_t level;
+    int is_leaf;
+    uint16_t num_keys;
+    const int64_t *keys;
+    uint32_t next_leaf;
+    uint32_t prev_leaf;
+} vlc_btree_node_info_t;
+
+typedef int (*vlc_btree_inspect_cb)(const vlc_btree_node_info_t *info, void *user_data);
+
 VLC_BTREE_API const char *vlc_btree_GetVersion(void);
 
-VLC_BTREE_API vlc_btree_err_t vlc_btree_open(
-    vlc_btree_t **out_tree,
-    const char *path,
-    uint32_t record_size
-);
-
+VLC_BTREE_API vlc_btree_err_t vlc_btree_open(vlc_btree_t **out_tree, const char *path, uint32_t record_size);
 VLC_BTREE_API void vlc_btree_close(vlc_btree_t *tree);
+VLC_BTREE_API vlc_btree_err_t vlc_btree_get_stats(vlc_btree_t *tree, vlc_btree_stats_t *out_stats);
 
-VLC_BTREE_API vlc_btree_err_t vlc_btree_get_stats(
-    vlc_btree_t *tree,
-    vlc_btree_stats_t *out_stats
-);
+VLC_BTREE_API vlc_btree_err_t vlc_btree_insert(vlc_btree_t *tree, int64_t key, const void *record);
+VLC_BTREE_API vlc_btree_err_t vlc_btree_update(vlc_btree_t *tree, int64_t key, const void *record);
+VLC_BTREE_API vlc_btree_err_t vlc_btree_find(vlc_btree_t *tree, int64_t key, void *out_record);
+VLC_BTREE_API vlc_btree_err_t vlc_btree_delete(vlc_btree_t *tree, int64_t key);
 
-VLC_BTREE_API vlc_btree_err_t vlc_btree_insert(
-    vlc_btree_t *tree,
-    int64_t key,
-    const void *record
-);
+VLC_BTREE_API vlc_btree_err_t vlc_btree_cursor_open(vlc_btree_t *tree, vlc_btree_cursor_t **out_cursor);
+VLC_BTREE_API void vlc_btree_cursor_close(vlc_btree_cursor_t *cursor);
+VLC_BTREE_API vlc_btree_err_t vlc_btree_cursor_first(vlc_btree_cursor_t *cursor);
+VLC_BTREE_API vlc_btree_err_t vlc_btree_cursor_last(vlc_btree_cursor_t *cursor);
+VLC_BTREE_API vlc_btree_err_t vlc_btree_cursor_seek(vlc_btree_cursor_t *cursor, int64_t key);
+VLC_BTREE_API vlc_btree_err_t vlc_btree_cursor_next(vlc_btree_cursor_t *cursor);
+VLC_BTREE_API vlc_btree_err_t vlc_btree_cursor_prev(vlc_btree_cursor_t *cursor);
+VLC_BTREE_API vlc_btree_err_t vlc_btree_cursor_current(vlc_btree_cursor_t *cursor, int64_t *out_key, void *out_record);
 
-VLC_BTREE_API vlc_btree_err_t vlc_btree_find(
-    vlc_btree_t *tree,
-    int64_t key,
-    void *out_record
-);
-
-VLC_BTREE_API vlc_btree_err_t vlc_btree_delete(
-    vlc_btree_t *tree,
-    int64_t key
-);
+VLC_BTREE_API vlc_btree_err_t vlc_btree_inspect(vlc_btree_t *tree, vlc_btree_inspect_cb cb, void *user_data);
 
 #ifdef __cplusplus
 }

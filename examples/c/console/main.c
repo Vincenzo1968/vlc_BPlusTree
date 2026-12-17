@@ -4,38 +4,70 @@
 
 typedef struct { char payload[64]; } record64_t;
 
+static int print_node_cb(const vlc_btree_node_info_t *info, void *user_data)
+{
+    int *count = (int *)user_data;
+    (*count)++;
+    if (info->level == 0) {
+        printf("  [Inspect] Radice pagina=%u, tipo=%s, chiavi=%u\n",
+               info->page_num, info->is_leaf ? "FOGLIA" : "INTERNO", info->num_keys);
+    }
+    return 0;
+}
+
 int main(void)
 {
     vlc_btree_t *tree = NULL;
-    vlc_btree_stats_t stats;
+    vlc_btree_cursor_t *cur = NULL;
     record64_t rec;
-    int64_t i;
-    const int64_t N = 3000;
-    remove("test_step4.db");
-    if (vlc_btree_open(&tree, "test_step4.db", sizeof(record64_t)) != VLC_BTREE_OK) return 1;
-    for (i = 0; i < N; i++) {
-        int64_t k = (i * 7919) % N;
+    int64_t i, k, prev_k = -1, count = 0;
+    int nodes_visited = 0;
+
+    remove("test_step5.db");
+    if (vlc_btree_open(&tree, "test_step5.db", sizeof(record64_t)) != VLC_BTREE_OK) return 1;
+
+    for (i = 0; i < 1000; i++) {
+        int64_t key = (i * 7919) % 1000;
         memset(&rec, 0, sizeof(rec));
-        snprintf(rec.payload, sizeof(rec.payload), "Val_%lld", (long long)k);
-        if (vlc_btree_insert(tree, k, &rec) != VLC_BTREE_OK) return 1;
+        snprintf(rec.payload, sizeof(rec.payload), "Orig_%lld", (long long)key);
+        vlc_btree_insert(tree, key, &rec);
     }
-    vlc_btree_get_stats(tree, &stats);
-    printf("1) Dopo %llu insert: pagine=%u, libere=%u, radice=%u\n", (unsigned long long)stats.num_records, stats.num_pages, stats.free_pages, stats.root_page);
-    for (i = 0; i < N; i += 2) {
-        if (vlc_btree_delete(tree, i) != VLC_BTREE_OK) { fprintf(stderr, "Errore delete %lld\n", (long long)i); return 1; }
+
+    /* Update chiave 500 */
+    memset(&rec, 0, sizeof(rec));
+    snprintf(rec.payload, sizeof(rec.payload), "Aggiornato_500");
+    if (vlc_btree_update(tree, 500, &rec) != VLC_BTREE_OK) return 1;
+
+    /* Scansione completa in ordine crescente */
+    vlc_btree_cursor_open(tree, &cur);
+    for (vlc_btree_err_t e = vlc_btree_cursor_first(cur); e == VLC_BTREE_OK; e = vlc_btree_cursor_next(cur)) {
+        vlc_btree_cursor_current(cur, &k, &rec);
+        if (k <= prev_k) return 1;
+        prev_k = k;
+        count++;
     }
-    vlc_btree_get_stats(tree, &stats);
-    printf("2) Dopo delete pari: record=%llu, pagine=%u, libere=%u\n", (unsigned long long)stats.num_records, stats.num_pages, stats.free_pages);
-    for (i = 0; i < N; i++) {
-        vlc_btree_err_t e = vlc_btree_find(tree, i, &rec);
-        if ((i % 2 == 0 && e != VLC_BTREE_ERR_NOT_FOUND) || (i % 2 != 0 && e != VLC_BTREE_OK)) return 1;
+    printf("1) Scansione crescente: %lld record ordinati letti!\n", (long long)count);
+
+    /* Range query [498 .. 502] */
+    printf("2) Range query [498..502]:\n");
+    for (vlc_btree_err_t e = vlc_btree_cursor_seek(cur, 498); e == VLC_BTREE_OK; e = vlc_btree_cursor_next(cur)) {
+        vlc_btree_cursor_current(cur, &k, &rec);
+        if (k > 502) break;
+        printf("   chiave=%lld -> %s\n", (long long)k, rec.payload);
     }
-    for (i = 1; i < N; i += 2) {
-        if (vlc_btree_delete(tree, i) != VLC_BTREE_OK) return 1;
+
+    /* Scansione inversa dalla fine */
+    count = 0;
+    for (vlc_btree_err_t e = vlc_btree_cursor_last(cur); e == VLC_BTREE_OK; e = vlc_btree_cursor_prev(cur)) {
+        count++;
     }
-    vlc_btree_get_stats(tree, &stats);
-    printf("3) Albero svuotato: record=%llu, pagine=%u, libere=%u, radice=%u\n", (unsigned long long)stats.num_records, stats.num_pages, stats.free_pages, stats.root_page);
+    printf("3) Scansione decrescente: %lld record letti!\n", (long long)count);
+    vlc_btree_cursor_close(cur);
+
+    vlc_btree_inspect(tree, print_node_cb, &nodes_visited);
+    printf("4) Inspect completato: %d nodi visitati.\n", nodes_visited);
+
     vlc_btree_close(tree);
-    remove("test_step4.db");
+    remove("test_step5.db");
     return 0;
 }

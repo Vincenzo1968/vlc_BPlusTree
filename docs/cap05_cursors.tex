@@ -1,0 +1,30 @@
+\chapter{Cursori, Range Query, Update e Ispezione dell'Albero}
+
+Uno dei vantaggi principali di un \textbf{B+Tree} rispetto a un classico B-Tree \`e che tutte le chiavi sono presenti nelle foglie, collegate tra loro tramite una lista doppiamente concatenata (\texttt{next\_leaf} e \texttt{prev\_leaf}). Ci\`o consente di eseguire scansioni sequenziali e interrogazioni per intervallo (\textit{range query}) senza mai risalire verso i nodi interni.
+
+\section{Funzionamento del Cursore (\texttt{vlc\_btree\_cursor\_t})}
+Il cursore mantiene in memoria la pagina foglia corrente (\texttt{curr\_page}) e l'indice della cella (\texttt{curr\_index}):
+\begin{itemize}
+    \item \texttt{vlc\_btree\_cursor\_first} e \texttt{vlc\_btree\_cursor\_last}: scendono rispettivamente lungo il ramo pi\`u a sinistra o pi\`u a destra fino alla prima o all'ultima foglia.
+    \item \texttt{vlc\_btree\_cursor\_seek(cursor, key)}: individua la foglia competente tramite \texttt{tree\_find\_leaf} e si posiziona tramite ricerca binaria sulla prima chiave $\ge \text{key}$.
+    \item \texttt{vlc\_btree\_cursor\_next} e \texttt{vlc\_btree\_cursor\_prev}: avanzano o arretrano di una cella in tempo $O(1)$, caricando la pagina adiacente tramite \texttt{next\_leaf} o \texttt{prev\_leaf} soltanto al raggiungimento del bordo della foglia.
+\end{itemize}
+
+\section{Esempio di Range Query in C}
+\begin{lstlisting}[language=C]
+vlc_btree_cursor_t *cur = NULL;
+int64_t k;
+
+vlc_btree_cursor_open(tree, &cur);
+for (vlc_btree_err_t e = vlc_btree_cursor_seek(cur, 100);
+     e == VLC_BTREE_OK;
+     e = vlc_btree_cursor_next(cur)) {
+    vlc_btree_cursor_current(cur, &k, &record);
+    if (k > 200) break;
+    /* Elabora record con chiave k in [100, 200] */
+}
+vlc_btree_cursor_close(cur);
+\end{lstlisting}
+
+\section{Aggiornamento in-place e Ispezione Strutturale}
+La funzione \texttt{vlc\_btree\_update} sovrascrive direttamente i byte del record nella foglia senza alterare le chiavi, evitando il costo di una cancellazione seguita da reinserimento. Infine, \texttt{vlc\_btree\_inspect} esegue una visita in pre-ordine invocando una callback utente per ogni pagina interna o foglia, utile per diagnostica e visualizzazione grafica.

@@ -7,7 +7,8 @@ TEX_FILES = \
     cap01_pager.tex \
     cap02_leaf.tex \
     cap03_split.tex \
-    cap04_delete.tex
+    cap04_delete.tex \
+    cap05_cursors.tex
 
 manuale_vlc_btree.pdf: $(TEX_FILES)
 	pdflatex -interaction=nonstopmode -halt-on-error $(srcdir)/manuale_vlc_btree.tex
