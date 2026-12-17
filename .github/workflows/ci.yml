@@ -1,0 +1,51 @@
+name: Build and Test (Linux & Windows)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  linux-valgrind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool pkg-config valgrind libgtk-4-dev
+      - name: Configure and Build
+        run: |
+          autoreconf -fi
+          ./configure
+          make -j$(nproc)
+      - name: Run Console Tests under Valgrind
+        run: |
+          libtool --mode=execute valgrind --leak-check=full --error-exitcode=1 ./examples/example_console
+
+  windows-msys2:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            base-devel
+            autoconf
+            automake
+            libtool
+            pkg-config
+            mingw-w64-ucrt-x86_64-gcc
+      - name: Configure, Build DLL and Run Windows Test
+        run: |
+          autoreconf -fi
+          ./configure
+          make -j$(nproc)
+          PATH="$PWD/src/.libs:$PATH" ./examples/.libs/example_console.exe
