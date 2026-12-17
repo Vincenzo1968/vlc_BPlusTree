@@ -1,0 +1,24 @@
+\chapter{Griglia Tabellare stile Foglio di Calcolo con \texttt{GtkColumnView}}
+
+In GTK4 il widget moderno progettato per visualizzare grandi quantit\`a di dati tabellari \`e \textbf{\texttt{GtkColumnView}}, che sostituisce il precedente \texttt{GtkTreeView} separando nettamente il modello dati (\texttt{GListStore}), il modello di selezione (\texttt{GtkSingleSelection}) e il riciclo grafico delle celle (\texttt{GtkSignalListItemFactory}).
+
+\section{Architettura Model-View con \texttt{libvlcbtree}}
+L'applicazione \texttt{example\_gtk4\_grid} gestisce un'anagrafica clienti (\texttt{cliente\_t}) salvata su disco nel file \texttt{anagrafica\_gtk4.db}:
+\begin{itemize}
+    \item \textbf{Popolamento e Filtro Range:} tramite \texttt{vlc\_btree\_cursor\_first} o \texttt{vlc\_btree\_cursor\_seek} il cursore scorre i record ordinati nel B+Tree e popola il \texttt{GListStore}.
+    \item \textbf{Inserimento (\texttt{vlc\_btree\_insert}):} il pulsante \textit{Aggiungi} apre una finestra modale che inserisce il nuovo record nell'albero.
+    \item \textbf{Modifica in-place (\texttt{vlc\_btree\_update}):} il doppio clic su una riga (o il pulsante \textit{Modifica}) consente di aggiornare i campi mantenendo invariata la chiave.
+    \item \textbf{Cancellazione (\texttt{vlc\_btree\_delete}):} il pulsante \textit{Elimina} rimuove il record selezionato attivando il ribilanciamento automatico delle pagine.
+\end{itemize}
+
+\section{Stile Griglia tramite CSS GTK4}
+Per conferire alla tabella l'aspetto nitido di un foglio di calcolo (bordi delle celle e intestazione evidenziata), utilizziamo un \texttt{GtkCssProvider} applicato al display:
+\begin{lstlisting}[language=C]
+gtk_css_provider_load_from_string(css,
+    "columnview listview row cell { "
+    "  border-right: 1px solid #d0d7de; "
+    "  border-bottom: 1px solid #d0d7de; }"
+    "columnview header button { "
+    "  font-weight: bold; background: #f6f8fa; "
+    "  border-right: 1px solid #d0d7de; }");
+\end{lstlisting}

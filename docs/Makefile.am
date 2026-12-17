@@ -9,7 +9,8 @@ TEX_FILES = \
     cap03_split.tex \
     cap04_delete.tex \
     cap05_cursors.tex \
-    cap06_gtk4_viewer.tex
+    cap06_gtk4_viewer.tex \
+    cap07_gtk4_grid.tex
 
 manuale_vlc_btree.pdf: $(TEX_FILES)
 	pdflatex -interaction=nonstopmode -halt-on-error $(srcdir)/manuale_vlc_btree.tex
