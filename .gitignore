@@ -34,3 +34,8 @@ Makefile.in
 *~
 *.swp
 vgcore.*
+
+# Eseguibili esempi
+/examples/example_console
+/examples/example_gtk4
+/examples/example_gtk4_grid
