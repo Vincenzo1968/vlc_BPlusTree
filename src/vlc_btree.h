@@ -27,8 +27,7 @@ typedef enum {
     VLC_BTREE_ERR_IO = -3,
     VLC_BTREE_ERR_FORMAT = -4,
     VLC_BTREE_ERR_NOT_FOUND = -5,
-    VLC_BTREE_ERR_DUPLICATE = -6,
-    VLC_BTREE_ERR_FULL = -7
+    VLC_BTREE_ERR_DUPLICATE = -6
 } vlc_btree_err_t;
 
 typedef struct vlc_btree vlc_btree_t;

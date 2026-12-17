@@ -1,0 +1,23 @@
+\chapter{Nodi Interni, Navigazione Multi-Livello e Split}
+
+Quando una singola pagina foglia raggiunge la capienza massima, l'albero deve dividersi (\textit{split}) e crescere in altezza introducendo i \textbf{Nodi Interni}.
+
+\section{Anatomia di un Nodo Interno (4096 byte)}
+Un nodo interno condivide la stessa intestazione da 16 byte dei nodi foglia (\texttt{node\_type = 1}), seguita da un puntatore figlio iniziale $P_0$ (4 byte) e da $K$ coppie ordinabili $(k_i, P_{i+1})$, ciascuna di $8 + 4 = 12$ byte:
+\[
+P_0 \;|\; (k_0, P_1) \;|\; (k_1, P_2) \;|\; \dots \;|\; (k_{K-1}, P_K)
+\]
+La capacit\`a massima di un nodo interno \`e quindi:
+\[
+\text{internal\_max\_keys} = \left\lfloor \frac{4096 - 16 - 4}{12} \right\rfloor = 339 \text{ chiavi (e 340 figli)}
+\]
+Durante la ricerca di una chiave $x$, la funzione \texttt{internal\_find\_child\_index} individua tramite ricerca binaria il primo indice $i$ tale che $k_i > x$ e discende nel puntatore $P_i$.
+
+\section{Leaf Split vs Internal Split}
+La distinzione fondamentale tra nodi foglia e nodi interni in un B+Tree risiede nel modo in cui viene gestita la chiave di separazione durante una divisione:
+
+\begin{enumerate}
+    \item \textbf{Leaf Split (Copia verso l'alto):} la foglia piena viene divisa a met\`a in una pagina sinistra $L$ e una nuova pagina destra $R$. Poich\'e tutte le chiavi e i relativi record devono restare nelle foglie, la prima chiave di $R$ viene \textbf{copiata} nel nodo padre (rimanendo anche in $R$). Si aggiornano inoltre i puntatori doppiamente concatenati \texttt{next\_leaf} e \texttt{prev\_leaf}.
+    \item \textbf{Internal Split (Promozione verso l'alto):} se anche il nodo padre \`e pieno, le $K+1$ chiavi e i $K+2$ figli vengono divisi attorno all'indice mediano $m$. La chiave $k_m$ viene \textbf{spostata} (non duplicata) nel genitore superiore, mentre ai figli trasferiti nel nuovo nodo interno destro viene aggiornato il campo \texttt{parent\_page}.
+    \item \textbf{Crescita della radice:} se si divide il nodo radice (\texttt{parent\_page == 0}), viene allocata una nuova pagina radice con 1 chiave e 2 figli, incrementando di 1 l'altezza dell'albero.
+\end{enumerate}
