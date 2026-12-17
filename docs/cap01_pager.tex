@@ -1,0 +1,46 @@
+\chapter{Paginazione su Disco e Superblock (Pagina 0)}
+
+Un indice B+Tree su disco non lavora mai sui singoli byte sparsi nel file, ma legge e scrive blocchi di dimensione fissa chiamati \textbf{pagine}. In questo progetto ogni pagina misura esattamente \textbf{4096 byte} (\texttt{VLC\_BTREE\_PAGE\_SIZE}), una dimensione che corrisponde alla dimensione tipica delle pagine di memoria dei sistemi operativi moderni e dei blocchi dei file system.
+
+\section{Perch\'e non scrivere direttamente una \texttt{struct} C su disco?}
+Un errore comune nei primi prototipi in C consiste nello scrivere direttamente una struttura in memoria tramite \texttt{fwrite(\&header, sizeof(header), 1, fp)}. Questa tecnica presenta due gravi problemi:
+\begin{enumerate}
+    \item \textbf{Padding del compilatore:} il compilatore inserisce byte vuoti tra i campi per allinearli in memoria, e questo allineamento pu\`o cambiare tra Linux e Windows o tra architetture a 32 e 64 bit.
+    \item \textbf{Endianness:} processori diversi memorizzano gli interi multi-byte in ordine diverso (Little-Endian su x86/ARM, Big-Endian su altre architetture).
+\end{enumerate}
+
+Per garantire la massima portabilit\`a del file database, utilizziamo funzioni esplicite (\texttt{write\_u32\_le}, \texttt{write\_u64\_le}) che serializzano i campi in formato \textbf{Little-Endian} dentro un buffer da 4096 byte.
+
+\section{Layout binario della Pagina 0 (Superblock)}
+La pagina numero 0 (offset byte $0 \dots 4095$ del file) \`e riservata ai metadati globali del database:
+
+\begin{center}
+\begin{tabular}{|c|c|l|}
+\hline
+\textbf{Offset} & \textbf{Dimensione} & \textbf{Campo e Descrizione} \\
+\hline
+0 & 8 byte & \texttt{magic}: stringa identificativa \texttt{"VLCBTR01"} \\
+8 & 4 byte & \texttt{page\_size}: dimensione pagina (sempre 4096) \\
+12 & 4 byte & \texttt{root\_page}: numero della pagina radice (0 = vuoto) \\
+16 & 4 byte & \texttt{num\_pages}: numero totale di pagine nel file \\
+20 & 4 byte & \texttt{record\_size}: dimensione fissa del record utente \\
+24 & 8 byte & \texttt{num\_records}: numero totale di record inseriti \\
+32 & 4064 byte & Spazio riservato (azzerrato) per estensioni future \\
+\hline
+\end{tabular}
+\end{center}
+
+\section{Thread-Safety e Handle Opaco}
+Per evitare variabili globali e rendere la libreria sicura in ambienti multi-thread, lo stato del file \`e incapsulato nella struttura opaca \texttt{struct vlc\_btree}. Ogni istanza possiede il proprio lock (\texttt{pthread\_mutex\_t} su sistemi POSIX, \texttt{CRITICAL\_SECTION} su Windows), acquisito all'ingresso delle funzioni pubbliche e rilasciato prima del ritorno.
+
+\section{Esempio di utilizzo}
+\begin{lstlisting}[language=C]
+vlc_btree_t *tree = NULL;
+vlc_btree_stats_t stats;
+
+if (vlc_btree_open(&tree, "archivio.db", 64) == VLC_BTREE_OK) {
+    vlc_btree_get_stats(tree, &stats);
+    printf("Pagine totali: %u\n", stats.num_pages);
+    vlc_btree_close(tree);
+}
+\end{lstlisting}

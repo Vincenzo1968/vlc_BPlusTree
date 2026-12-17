@@ -3,7 +3,8 @@ doc_DATA = manuale_vlc_btree.pdf
 
 TEX_FILES = \
     manuale_vlc_btree.tex \
-    cap00_git.tex
+    cap00_git.tex \
+    cap01_pager.tex
 
 manuale_vlc_btree.pdf: $(TEX_FILES)
 	pdflatex -interaction=nonstopmode -halt-on-error $(srcdir)/manuale_vlc_btree.tex
