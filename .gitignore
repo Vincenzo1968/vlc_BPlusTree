@@ -1,0 +1,36 @@
+# Autotools & Libtool
+Makefile
+Makefile.in
+/aclocal.m4
+/autom4te.cache/
+/compile
+/config.guess
+/config.h
+/config.h.in
+/config.log
+/config.status
+/config.sub
+/configure
+/depcomp
+/install-sh
+/libtool
+/ltmain.sh
+/missing
+/stamp-h1
+*.o
+*.lo
+*.la
+.deps/
+.libs/
+
+# LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.pdf
+
+# Editor & Valgrind
+*~
+*.swp
+vgcore.*
