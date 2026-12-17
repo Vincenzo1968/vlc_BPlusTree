@@ -1,0 +1,64 @@
+\chapter{Struttura dei Nodi Foglia, Ricerca Binaria e Inserimento Base}
+
+Nel capitolo precedente abbiamo predisposto il \textbf{Pager} per leggere e scrivere blocchi da 4096 byte. Ora definiamo la struttura interna di una pagina quando viene utilizzata come \textbf{Nodo Foglia} di un B+Tree.
+
+\section{Anatomia di un Nodo Foglia (4096 byte)}
+Ogni nodo (sia interno che foglia) inizia con un'intestazione comune di \textbf{16 byte} (\texttt{NODE\_HEADER\_SIZE}):
+
+\begin{center}
+\begin{tabular}{|c|c|p{9.5cm}|}
+\hline
+\textbf{Offset} & \textbf{Dimensione} & \textbf{Campo e Descrizione} \\
+\hline
+0 & 1 byte & \texttt{node\_type}: \texttt{1} = Nodo Interno, \texttt{2} = Nodo Foglia \\
+1 & 1 byte & \texttt{is\_root}: \texttt{1} se il nodo \`e la radice, \texttt{0} altrimenti \\
+2 & 2 byte & \texttt{num\_keys}: numero di chiavi presenti nel nodo \\
+4 & 4 byte & \texttt{parent\_page}: numero di pagina del nodo padre \\
+8 & 4 byte & \texttt{next\_leaf}: pagina della foglia successiva (0 se ultima) \\
+12 & 4 byte & \texttt{prev\_leaf}: pagina della foglia precedente (0 se prima) \\
+\hline
+\end{tabular}
+\end{center}
+
+Subito dopo i 16 byte dell'intestazione si trovano le \textbf{celle} ordinate per chiave crescente. Ogni cella di un nodo foglia contiene:
+\begin{itemize}
+    \item \textbf{Chiave:} intero con segno a 64 bit (\texttt{int64\_t}, 8 byte).
+    \item \textbf{Record (Payload):} sequenza di \texttt{record\_size} byte.
+\end{itemize}
+
+Il numero massimo di chiavi ospitabili in una singola foglia \`e quindi:
+\[
+\text{leaf\_max\_keys} = \left\lfloor \frac{4096 - 16}{8 + \text{record\_size}} \right\rfloor
+\]
+Ad esempio, con record da 64 byte, ogni cella occupa $8 + 64 = 72$ byte e ogni pagina foglia pu\`o contenere fino a $\lfloor 4080 / 72 \rfloor = \mathbf{56}$ record.
+
+\section{Ricerca Binaria (\texttt{leaf\_lower\_bound})}
+Poich\'e le celle nella foglia sono sempre mantenute ordinate per chiave, sia la ricerca (\texttt{vlc\_btree\_find}) sia l'individuazione del punto di inserimento utilizzano una \textbf{ricerca binaria} in tempo $O(\log_2 K)$:
+
+\begin{lstlisting}[language=C]
+static uint16_t leaf_lower_bound(const uint8_t *page,
+                                 uint32_t record_size,
+                                 int64_t key)
+{
+    uint16_t low = 0;
+    uint16_t high = node_get_num_keys(page);
+
+    while (low < high) {
+        uint16_t mid = low + ((high - low) / 2U);
+        if (leaf_get_key(page, record_size, mid) < key)
+            low = mid + 1U;
+        else
+            high = mid;
+    }
+    return low;
+}
+\end{lstlisting}
+
+\section{Inserimento nella foglia singola}
+In questo secondo passaggio l'albero \`e composto al massimo da un solo nodo foglia (che funge anche da radice):
+\begin{enumerate}
+    \item Se \texttt{root\_page == 0}, viene allocata la pagina 1 e inizializzata come foglia radice.
+    \item Tramite \texttt{leaf\_lower\_bound} si individua l'indice \texttt{pos}. Se la chiave esiste gi\`a, viene restituito \texttt{VLC\_BTREE\_ERR\_DUPLICATE}.
+    \item Se la foglia non \`e piena, le celle da \texttt{pos} in poi vengono spostate avanti di una posizione tramite \texttt{memmove} e la nuova coppia \texttt{(chiave, record)} viene scritta in \texttt{pos}.
+\end{enumerate}
+Nel prossimo capitolo affronteremo il caso in cui la foglia raggiunge la capienza massima (\textbf{split} e introduzione dei \textbf{nodi interni}).

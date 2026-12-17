@@ -27,7 +27,8 @@ typedef enum {
     VLC_BTREE_ERR_IO = -3,
     VLC_BTREE_ERR_FORMAT = -4,
     VLC_BTREE_ERR_NOT_FOUND = -5,
-    VLC_BTREE_ERR_DUPLICATE = -6
+    VLC_BTREE_ERR_DUPLICATE = -6,
+    VLC_BTREE_ERR_FULL = -7
 } vlc_btree_err_t;
 
 typedef struct vlc_btree vlc_btree_t;
@@ -53,6 +54,18 @@ VLC_BTREE_API void vlc_btree_close(vlc_btree_t *tree);
 VLC_BTREE_API vlc_btree_err_t vlc_btree_get_stats(
     vlc_btree_t *tree,
     vlc_btree_stats_t *out_stats
+);
+
+VLC_BTREE_API vlc_btree_err_t vlc_btree_insert(
+    vlc_btree_t *tree,
+    int64_t key,
+    const void *record
+);
+
+VLC_BTREE_API vlc_btree_err_t vlc_btree_find(
+    vlc_btree_t *tree,
+    int64_t key,
+    void *out_record
 );
 
 #ifdef __cplusplus
