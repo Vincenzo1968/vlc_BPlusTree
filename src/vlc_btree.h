@@ -36,6 +36,7 @@ typedef struct {
     uint32_t page_size;
     uint32_t root_page;
     uint32_t num_pages;
+    uint32_t free_pages;
     uint32_t record_size;
     uint64_t num_records;
 } vlc_btree_stats_t;
@@ -65,6 +66,11 @@ VLC_BTREE_API vlc_btree_err_t vlc_btree_find(
     vlc_btree_t *tree,
     int64_t key,
     void *out_record
+);
+
+VLC_BTREE_API vlc_btree_err_t vlc_btree_delete(
+    vlc_btree_t *tree,
+    int64_t key
 );
 
 #ifdef __cplusplus

@@ -1,0 +1,22 @@
+\chapter{Cancellazione con Ribilanciamento e Free-List}
+
+La cancellazione di una chiave da un B+Tree \`e l'operazione pi\`u delicata dell'intero motore: oltre a rimuovere il record dalla foglia, occorre garantire che ogni nodo (tranne la radice) mantenga almeno la met\`a della propria capacit\`a massima (\textbf{fattore di riempimento minimo}).
+
+\section{Soglie di Underflow e Free-List su Disco}
+Per evitare che un albero diventi sparso e inefficiente dopo molte cancellazioni, fissiamo due soglie minime:
+\begin{itemize}
+    \item \textbf{Foglia non radice:} almeno $\lfloor \text{leaf\_max\_keys} / 2 \rfloor$ chiavi.
+    \item \textbf{Nodo interno non radice:} almeno $\lfloor \text{internal\_max\_keys} / 2 \rfloor$ chiavi.
+\end{itemize}
+Inoltre, nel Superblock (Pagina 0) manteniamo una lista concatenata di pagine liberate (\texttt{free\_page\_head} e \texttt{free\_page\_count}): quando due nodi si fondono, la pagina svuotata entra nella Free-List e viene riciclata alla successiva allocazione senza far crescere il file su disco.
+
+\section{I tre casi del ribilanciamento (\texttt{tree\_rebalance\_leaf})}
+Quando una foglia scende sotto la soglia minima (\textit{underflow}), il motore tenta nell'ordine:
+\begin{enumerate}
+    \item \textbf{Redistribuzione da sinistra (Borrow Left):} se il fratello sinistro appartenente allo stesso padre ha pi\`u del minimo di chiavi, sposta la sua ultima cella in testa alla foglia corrente e aggiorna la chiave separatrice nel padre.
+    \item \textbf{Redistribuzione da destra (Borrow Right):} in alternativa, se il fratello destro ha chiavi in eccesso, sposta la sua prima cella in coda alla foglia corrente e aggiorna la chiave separatrice nel padre con la nuova prima chiave del fratello destro.
+    \item \textbf{Fusione (Merge / Coalescing):} se entrambi i fratelli sono al minimo, fonde i due nodi adiacenti (spostando sempre le celle del nodo destro nel sinistro), aggiorna i puntatori \texttt{next\_leaf}/\texttt{prev\_leaf}, inserisce la pagina destra nella Free-List e rimuove la chiave separatrice dal nodo padre.
+\end{enumerate}
+
+\section{Propagazione verso l'alto e Collasso della Radice}
+La rimozione di una chiave da un nodo interno (\texttt{tree\_rebalance\_internal}) applica le medesime tre strategie di prestito e fusione (facendo scendere la chiave separatrice dal genitore durante il merge). Se la propagazione raggiunge la radice e questa rimane con $0$ chiavi, il suo unico figlio superstite diventa la nuova radice, riducendo di $1$ l'altezza dell'albero.
