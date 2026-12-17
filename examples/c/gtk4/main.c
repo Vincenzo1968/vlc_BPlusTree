@@ -103,7 +103,7 @@ static void on_draw_tree(GtkDrawingArea *area, cairo_t *cr, int width, int heigh
 		cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
 		cairo_set_font_size(cr, 16.0);
 		cairo_move_to(cr, (width / 2.0) - 130.0, height / 2.0);
-		cairo_show_text(cr, "Albero vuoto: inserisci una chiave!");
+		cairo_show_text(cr, "Empty tree: insert a key!");
 		return;
 	}
 
@@ -135,7 +135,7 @@ static void on_draw_tree(GtkDrawingArea *area, cairo_t *cr, int width, int heigh
 		}
 	}
 
-	/* Archi padre -> figlio */
+	// Parent-to-child edges
 	cairo_set_line_width(cr, 1.6);
 	for (i = 0; i < st->num_nodes; i++)
 	{
@@ -156,7 +156,7 @@ static void on_draw_tree(GtkDrawingArea *area, cairo_t *cr, int width, int heigh
 		}
 	}
 
-	/* Collegamenti next_leaf tra foglie */
+	// next_leaf links between leaves
 	for (i = 0; i < st->num_nodes; i++)
 	{
 		draw_node_t *leaf = &st->nodes[i];
@@ -176,7 +176,7 @@ static void on_draw_tree(GtkDrawingArea *area, cairo_t *cr, int width, int heigh
 		}
 	}
 
-	/* Disegno box nodi e chiavi */
+	// Node and key box design
 	cairo_select_font_face(cr, "Monospace", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
 	cairo_set_font_size(cr, 13.0);
 	for (i = 0; i < st->num_nodes; i++)
@@ -226,7 +226,7 @@ static void update_status_bar(app_state_t *st, const char *msg)
 	vlc_btree_stats_t stats;
 	char full[256];
 	vlc_btree_get_stats(st->tree, &stats);
-	snprintf(full, sizeof(full), "%s  |  Record: %llu | Pagine: %u (Libere: %u) | Radice: P%u",
+	snprintf(full, sizeof(full), "%s  |  Record: %llu | Pages: %u (Free: %u) | Root: P%u",
 			 msg, (unsigned long long)stats.num_records, stats.num_pages, stats.free_pages, stats.root_page);
 	gtk_label_set_text(GTK_LABEL(st->label_status), full);
 	refresh_tree_snapshot(st);
@@ -251,7 +251,7 @@ static void on_btn_insert(GtkButton *btn, gpointer user_data)
 	(void)btn;
 	if (!parse_entry_key(st, &k))
 	{
-		update_status_bar(st, "Inserisci un intero valido");
+		update_status_bar(st, "Enter a valid integer");
 		return;
 	}
 	memset(dummy, 0, sizeof(dummy));
@@ -259,7 +259,7 @@ static void on_btn_insert(GtkButton *btn, gpointer user_data)
 	vlc_btree_err_t err = vlc_btree_insert(st->tree, k, dummy);
 	st->highlighted_key = k;
 	st->has_highlight = (err == VLC_BTREE_OK);
-	update_status_bar(st, err == VLC_BTREE_OK ? "Chiave inserita" : (err == VLC_BTREE_ERR_DUPLICATE ? "Chiave duplicata!" : "Errore insert"));
+	update_status_bar(st, err == VLC_BTREE_OK ? "Key inserted" : (err == VLC_BTREE_ERR_DUPLICATE ? "Duplicate key!" : "Insert error"));
 }
 
 static void on_btn_find(GtkButton *btn, gpointer user_data)
@@ -270,13 +270,13 @@ static void on_btn_find(GtkButton *btn, gpointer user_data)
 	(void)btn;
 	if (!parse_entry_key(st, &k))
 	{
-		update_status_bar(st, "Inserisci un intero valido");
+		update_status_bar(st, "Enter a valid integer");
 		return;
 	}
 	vlc_btree_err_t err = vlc_btree_find(st->tree, k, dummy);
 	st->highlighted_key = k;
 	st->has_highlight = (err == VLC_BTREE_OK);
-	update_status_bar(st, err == VLC_BTREE_OK ? "Chiave trovata!" : "Chiave non trovata");
+	update_status_bar(st, err == VLC_BTREE_OK ? "Key found!" : "Key not found");
 }
 
 static void on_btn_delete(GtkButton *btn, gpointer user_data)
@@ -286,12 +286,12 @@ static void on_btn_delete(GtkButton *btn, gpointer user_data)
 	(void)btn;
 	if (!parse_entry_key(st, &k))
 	{
-		update_status_bar(st, "Inserisci un intero valido");
+		update_status_bar(st, "Enter a valid integer");
 		return;
 	}
 	vlc_btree_err_t err = vlc_btree_delete(st->tree, k);
 	st->has_highlight = 0;
-	update_status_bar(st, err == VLC_BTREE_OK ? "Chiave cancellata (ribilanciamento eseguito)" : "Chiave non trovata");
+	update_status_bar(st, err == VLC_BTREE_OK ? "Key deleted (rebalancing performed)" : "Key not found");
 }
 
 static void on_btn_demo(GtkButton *btn, gpointer user_data)
@@ -306,7 +306,7 @@ static void on_btn_demo(GtkButton *btn, gpointer user_data)
 		vlc_btree_insert(st->tree, seq[i], dummy);
 	}
 	st->has_highlight = 0;
-	update_status_bar(st, "Caricate 12 chiavi demo (max 4 chiavi/foglia)");
+	update_status_bar(st, "Upload 12 demo keys (max 4 keys/leaf)");
 }
 
 static void on_btn_clear(GtkButton *btn, gpointer user_data)
@@ -317,7 +317,7 @@ static void on_btn_clear(GtkButton *btn, gpointer user_data)
 	remove("gtk4_demo.db");
 	vlc_btree_open(&st->tree, "gtk4_demo.db", DEMO_REC_SIZE);
 	st->has_highlight = 0;
-	update_status_bar(st, "Database azzerato");
+	update_status_bar(st, "Database reset");
 }
 
 static void on_activate(GtkApplication *app, gpointer user_data)
@@ -326,18 +326,18 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 	GtkWidget *win = gtk_application_window_new(app);
 	GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
 	GtkWidget *hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-	GtkWidget *btn_ins = gtk_button_new_with_label("Inserisci");
-	GtkWidget *btn_fnd = gtk_button_new_with_label("Cerca");
-	GtkWidget *btn_del = gtk_button_new_with_label("Cancella");
-	GtkWidget *btn_dem = gtk_button_new_with_label("Demo 12 chiavi");
-	GtkWidget *btn_clr = gtk_button_new_with_label("Svuota");
+	GtkWidget *btn_ins = gtk_button_new_with_label("Insert");
+	GtkWidget *btn_fnd = gtk_button_new_with_label("Search");
+	GtkWidget *btn_del = gtk_button_new_with_label("Delete");
+	GtkWidget *btn_dem = gtk_button_new_with_label("Demo 12 keys");
+	GtkWidget *btn_clr = gtk_button_new_with_label("Empty");
 
-	gtk_window_set_title(GTK_WINDOW(win), "libvlcbtree - Visualizzatore Interattivo B+Tree (GTK4)");
+	gtk_window_set_title(GTK_WINDOW(win), "libvlcbtree - Interactive B+Tree Viewer (GTK4)");
 	gtk_window_set_default_size(GTK_WINDOW(win), 1024, 620);
 
 	st->entry_key = gtk_entry_new();
-	gtk_entry_set_placeholder_text(GTK_ENTRY(st->entry_key), "Chiave (es. 25)");
-	st->label_status = gtk_label_new("Pronto");
+	gtk_entry_set_placeholder_text(GTK_ENTRY(st->entry_key), "Key (e.g. 25)");
+	st->label_status = gtk_label_new("Ready");
 	st->drawing_area = gtk_drawing_area_new();
 	gtk_widget_set_vexpand(st->drawing_area, TRUE);
 	gtk_widget_set_hexpand(st->drawing_area, TRUE);
@@ -361,7 +361,7 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 	g_signal_connect(btn_dem, "clicked", G_CALLBACK(on_btn_demo), st);
 	g_signal_connect(btn_clr, "clicked", G_CALLBACK(on_btn_clear), st);
 
-	update_status_bar(st, "Pronto (max 4 chiavi per foglia)");
+	update_status_bar(st, "Ready (max 4 keys per leaf)");
 	gtk_window_present(GTK_WINDOW(win));
 }
 

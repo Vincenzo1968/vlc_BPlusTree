@@ -28,11 +28,11 @@ along with vlc_BPlusTree. If not, see <http://www.gnu.org/licenses/>.
 
 typedef struct
 {
-	char nome[40];
-	char cognome[40];
-	char citta[40];
+	char name[40];
+	char surname[40];
+	char city[40];
 	char email[72];
-} cliente_t;
+} customer_t;
 
 #define VLC_TYPE_ROW_ITEM (vlc_row_item_get_type())
 G_DECLARE_FINAL_TYPE(VlcRowItem, vlc_row_item, VLC, ROW_ITEM, GObject)
@@ -41,7 +41,7 @@ struct _VlcRowItem
 {
 	GObject parent_instance;
 	int64_t id;
-	cliente_t data;
+	customer_t data;
 };
 
 G_DEFINE_TYPE(VlcRowItem, vlc_row_item, G_TYPE_OBJECT)
@@ -55,7 +55,7 @@ static void vlc_row_item_init(VlcRowItem *self)
 	(void)self;
 }
 
-static VlcRowItem *vlc_row_item_new(int64_t id, const cliente_t *data)
+static VlcRowItem *vlc_row_item_new(int64_t id, const customer_t *data)
 {
 	VlcRowItem *item = g_object_new(VLC_TYPE_ROW_ITEM, NULL);
 	item->id = id;
@@ -95,7 +95,7 @@ static void reload_grid_from_btree(grid_app_t *app)
 		while (err == VLC_BTREE_OK)
 		{
 			int64_t k = 0;
-			cliente_t rec;
+			customer_t rec;
 			memset(&rec, 0, sizeof(rec));
 			if (vlc_btree_cursor_current(cur, &k, &rec) == VLC_BTREE_OK)
 			{
@@ -113,7 +113,7 @@ static void reload_grid_from_btree(grid_app_t *app)
 
 	vlc_btree_get_stats(app->tree, &stats);
 	snprintf(status, sizeof(status),
-			 "Righe visualizzate: %u  |  Totale nel B+Tree: %llu  |  Pagine: %u (Libere: %u)",
+			 "Rows displayed: %u | Total in B+Tree: %llu | Pages: %u (Free: %u)",
 			 shown, (unsigned long long)stats.num_records, stats.num_pages, stats.free_pages);
 	gtk_label_set_text(GTK_LABEL(app->label_status), status);
 }
@@ -146,15 +146,15 @@ static void on_cell_bind(GtkSignalListItemFactory *factory, GtkListItem *list_it
 	}
 	else if (col == 1)
 	{
-		gtk_label_set_text(GTK_LABEL(lbl), item->data.nome);
+		gtk_label_set_text(GTK_LABEL(lbl), item->data.name);
 	}
 	else if (col == 2)
 	{
-		gtk_label_set_text(GTK_LABEL(lbl), item->data.cognome);
+		gtk_label_set_text(GTK_LABEL(lbl), item->data.surname);
 	}
 	else if (col == 3)
 	{
-		gtk_label_set_text(GTK_LABEL(lbl), item->data.citta);
+		gtk_label_set_text(GTK_LABEL(lbl), item->data.city);
 	}
 	else if (col == 4)
 	{
@@ -182,9 +182,9 @@ typedef struct
 	grid_app_t *app;
 	GtkWidget *dialog;
 	GtkWidget *ent_id;
-	GtkWidget *ent_nome;
-	GtkWidget *ent_cognome;
-	GtkWidget *ent_citta;
+	GtkWidget *ent_name;
+	GtkWidget *ent_surname;
+	GtkWidget *ent_city;
 	GtkWidget *ent_email;
 	int is_edit;
 	int64_t edit_id;
@@ -193,7 +193,7 @@ typedef struct
 static void on_dialog_save(GtkButton *btn, gpointer user_data)
 {
 	record_dialog_t *dlg = (record_dialog_t *)user_data;
-	cliente_t rec;
+	customer_t rec;
 	int64_t id = dlg->edit_id;
 	vlc_btree_err_t err;
 	(void)btn;
@@ -210,9 +210,9 @@ static void on_dialog_save(GtkButton *btn, gpointer user_data)
 	}
 
 	memset(&rec, 0, sizeof(rec));
-	snprintf(rec.nome, sizeof(rec.nome), "%s", gtk_editable_get_text(GTK_EDITABLE(dlg->ent_nome)));
-	snprintf(rec.cognome, sizeof(rec.cognome), "%s", gtk_editable_get_text(GTK_EDITABLE(dlg->ent_cognome)));
-	snprintf(rec.citta, sizeof(rec.citta), "%s", gtk_editable_get_text(GTK_EDITABLE(dlg->ent_citta)));
+	snprintf(rec.name, sizeof(rec.name), "%s", gtk_editable_get_text(GTK_EDITABLE(dlg->ent_name)));
+	snprintf(rec.surname, sizeof(rec.surname), "%s", gtk_editable_get_text(GTK_EDITABLE(dlg->ent_surname)));
+	snprintf(rec.city, sizeof(rec.city), "%s", gtk_editable_get_text(GTK_EDITABLE(dlg->ent_city)));
 	snprintf(rec.email, sizeof(rec.email), "%s", gtk_editable_get_text(GTK_EDITABLE(dlg->ent_email)));
 
 	err = dlg->is_edit ? vlc_btree_update(dlg->app->tree, id, &rec)
@@ -226,7 +226,7 @@ static void on_dialog_save(GtkButton *btn, gpointer user_data)
 	else
 	{
 		gtk_label_set_text(GTK_LABEL(dlg->app->label_status),
-						   err == VLC_BTREE_ERR_DUPLICATE ? "Errore: ID gia esistente!" : "Errore salvataggio!");
+						   err == VLC_BTREE_ERR_DUPLICATE ? "Error: ID already exists!" : "Save error!");
 	}
 }
 
@@ -244,14 +244,14 @@ static void open_record_dialog(grid_app_t *app, int is_edit, VlcRowItem *row)
 	GtkWidget *grid = gtk_grid_new();
 	GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
 	GtkWidget *hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-	GtkWidget *btn_ok = gtk_button_new_with_label("Salva nel B+Tree");
-	GtkWidget *btn_cancel = gtk_button_new_with_label("Annulla");
+	GtkWidget *btn_ok = gtk_button_new_with_label("Save to B+Tree");
+	GtkWidget *btn_cancel = gtk_button_new_with_label("Cancel");
 	char id_buf[32];
 
 	dlg->app = app;
 	dlg->is_edit = is_edit;
 	dlg->dialog = gtk_window_new();
-	gtk_window_set_title(GTK_WINDOW(dlg->dialog), is_edit ? "Modifica Record" : "Nuovo Record");
+	gtk_window_set_title(GTK_WINDOW(dlg->dialog), is_edit ? "Edit Record" : "New Record");
 	gtk_window_set_transient_for(GTK_WINDOW(dlg->dialog), GTK_WINDOW(app->win));
 	gtk_window_set_modal(GTK_WINDOW(dlg->dialog), TRUE);
 	gtk_window_set_default_size(GTK_WINDOW(dlg->dialog), 420, 260);
@@ -264,9 +264,9 @@ static void open_record_dialog(grid_app_t *app, int is_edit, VlcRowItem *row)
 	gtk_widget_set_margin_bottom(vbox, 14);
 
 	dlg->ent_id = gtk_entry_new();
-	dlg->ent_nome = gtk_entry_new();
-	dlg->ent_cognome = gtk_entry_new();
-	dlg->ent_citta = gtk_entry_new();
+	dlg->ent_name = gtk_entry_new();
+	dlg->ent_surname = gtk_entry_new();
+	dlg->ent_city = gtk_entry_new();
 	dlg->ent_email = gtk_entry_new();
 	gtk_widget_set_hexpand(dlg->ent_email, TRUE);
 
@@ -276,20 +276,20 @@ static void open_record_dialog(grid_app_t *app, int is_edit, VlcRowItem *row)
 		snprintf(id_buf, sizeof(id_buf), "%lld", (long long)row->id);
 		gtk_editable_set_text(GTK_EDITABLE(dlg->ent_id), id_buf);
 		gtk_editable_set_editable(GTK_EDITABLE(dlg->ent_id), FALSE);
-		gtk_editable_set_text(GTK_EDITABLE(dlg->ent_nome), row->data.nome);
-		gtk_editable_set_text(GTK_EDITABLE(dlg->ent_cognome), row->data.cognome);
-		gtk_editable_set_text(GTK_EDITABLE(dlg->ent_citta), row->data.citta);
+		gtk_editable_set_text(GTK_EDITABLE(dlg->ent_name), row->data.name);
+		gtk_editable_set_text(GTK_EDITABLE(dlg->ent_surname), row->data.surname);
+		gtk_editable_set_text(GTK_EDITABLE(dlg->ent_city), row->data.city);
 		gtk_editable_set_text(GTK_EDITABLE(dlg->ent_email), row->data.email);
 	}
 
-	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("ID (Chiave):"), 0, 0, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("ID (Key):"), 0, 0, 1, 1);
 	gtk_grid_attach(GTK_GRID(grid), dlg->ent_id, 1, 0, 1, 1);
-	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Nome:"), 0, 1, 1, 1);
-	gtk_grid_attach(GTK_GRID(grid), dlg->ent_nome, 1, 1, 1, 1);
-	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Cognome:"), 0, 2, 1, 1);
-	gtk_grid_attach(GTK_GRID(grid), dlg->ent_cognome, 1, 2, 1, 1);
-	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Citta:"), 0, 3, 1, 1);
-	gtk_grid_attach(GTK_GRID(grid), dlg->ent_citta, 1, 3, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Name:"), 0, 1, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), dlg->ent_name, 1, 1, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Last Name:"), 0, 2, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), dlg->ent_surname, 1, 2, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("City:"), 0, 3, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), dlg->ent_city, 1, 3, 1, 1);
 	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Email:"), 0, 4, 1, 1);
 	gtk_grid_attach(GTK_GRID(grid), dlg->ent_email, 1, 4, 1, 1);
 
@@ -346,18 +346,18 @@ static void on_btn_delete(GtkButton *btn, gpointer user_data)
 static void on_btn_populate(GtkButton *btn, gpointer user_data)
 {
 	grid_app_t *app = (grid_app_t *)user_data;
-	const char *nomi[5] = {"Mario", "Giulia", "Luca", "Elena", "Marco"};
-	const char *cognomi[5] = {"Rossi", "Bianchi", "Verdi", "Russo", "Ferrari"};
-	const char *citta[5] = {"Palermo", "Milano", "Roma", "Torino", "Napoli"};
-	cliente_t rec;
+	const char *names[5] = {"Mario", "Giulia", "Luca", "Elena", "Marco"};
+	const char *surnames[5] = {"Rossi", "Bianchi", "Verdi", "Russo", "Ferrari"};
+	const char *cities[5] = {"Palermo", "Milano", "Roma", "Torino", "Napoli"};
+	customer_t rec;
 	int64_t i;
 	(void)btn;
 	for (i = 1; i <= 200; i++)
 	{
 		memset(&rec, 0, sizeof(rec));
-		snprintf(rec.nome, sizeof(rec.nome), "%s", nomi[i % 5]);
-		snprintf(rec.cognome, sizeof(rec.cognome), "%s", cognomi[(i * 3) % 5]);
-		snprintf(rec.citta, sizeof(rec.citta), "%s", citta[(i * 7) % 5]);
+		snprintf(rec.name, sizeof(rec.name), "%s", names[i % 5]);
+		snprintf(rec.surname, sizeof(rec.surname), "%s", surnames[(i * 3) % 5]);
+		snprintf(rec.city, sizeof(rec.city), "%s", cities[(i * 7) % 5]);
 		snprintf(rec.email, sizeof(rec.email), "utente%lld@esempio.it", (long long)i);
 		vlc_btree_insert(app->tree, i * 10, &rec);
 	}
@@ -395,12 +395,12 @@ static void on_activate(GtkApplication *gtk_app, gpointer user_data)
 	GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
 	GtkWidget *toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
 	GtkWidget *scroll = gtk_scrolled_window_new();
-	GtkWidget *btn_add = gtk_button_new_with_label("Aggiungi");
-	GtkWidget *btn_edit = gtk_button_new_with_label("Modifica");
-	GtkWidget *btn_del = gtk_button_new_with_label("Elimina");
-	GtkWidget *btn_pop = gtk_button_new_with_label("Popola 200");
-	GtkWidget *btn_flt = gtk_button_new_with_label("Filtra Range");
-	GtkWidget *btn_all = gtk_button_new_with_label("Mostra Tutti");
+	GtkWidget *btn_add = gtk_button_new_with_label("Add");
+	GtkWidget *btn_edit = gtk_button_new_with_label("Edit");
+	GtkWidget *btn_del = gtk_button_new_with_label("Delete");
+	GtkWidget *btn_pop = gtk_button_new_with_label("Populate 200");
+	GtkWidget *btn_flt = gtk_button_new_with_label("Filter Range");
+	GtkWidget *btn_all = gtk_button_new_with_label("Show All");
 	GtkCssProvider *css = gtk_css_provider_new();
 
 	gtk_css_provider_load_from_string(css,
@@ -411,7 +411,7 @@ static void on_activate(GtkApplication *gtk_app, gpointer user_data)
 	g_object_unref(css);
 
 	app->win = gtk_application_window_new(gtk_app);
-	gtk_window_set_title(GTK_WINDOW(app->win), "libvlcbtree - Griglia Tabellare (GtkColumnView)");
+	gtk_window_set_title(GTK_WINDOW(app->win), "libvlcbtree - Tabular Grid (GtkColumnView)");
 	gtk_window_set_default_size(GTK_WINDOW(app->win), 980, 600);
 
 	app->store = g_list_store_new(VLC_TYPE_ROW_ITEM);
@@ -420,19 +420,19 @@ static void on_activate(GtkApplication *gtk_app, gpointer user_data)
 	gtk_column_view_set_show_row_separators(GTK_COLUMN_VIEW(app->column_view), TRUE);
 	gtk_column_view_set_show_column_separators(GTK_COLUMN_VIEW(app->column_view), TRUE);
 
-	add_grid_column(GTK_COLUMN_VIEW(app->column_view), "ID (Chiave)", 0, 110, FALSE);
-	add_grid_column(GTK_COLUMN_VIEW(app->column_view), "Nome", 1, 160, FALSE);
-	add_grid_column(GTK_COLUMN_VIEW(app->column_view), "Cognome", 2, 160, FALSE);
-	add_grid_column(GTK_COLUMN_VIEW(app->column_view), "Citta", 3, 150, FALSE);
+	add_grid_column(GTK_COLUMN_VIEW(app->column_view), "ID (Key)", 0, 110, FALSE);
+	add_grid_column(GTK_COLUMN_VIEW(app->column_view), "Name", 1, 160, FALSE);
+	add_grid_column(GTK_COLUMN_VIEW(app->column_view), "Last Name", 2, 160, FALSE);
+	add_grid_column(GTK_COLUMN_VIEW(app->column_view), "City", 3, 150, FALSE);
 	add_grid_column(GTK_COLUMN_VIEW(app->column_view), "Email", 4, 240, TRUE);
 
 	app->entry_min = gtk_entry_new();
-	gtk_entry_set_placeholder_text(GTK_ENTRY(app->entry_min), "Da ID");
+	gtk_entry_set_placeholder_text(GTK_ENTRY(app->entry_min), "From ID");
 	gtk_editable_set_width_chars(GTK_EDITABLE(app->entry_min), 8);
 	app->entry_max = gtk_entry_new();
-	gtk_entry_set_placeholder_text(GTK_ENTRY(app->entry_max), "A ID");
+	gtk_entry_set_placeholder_text(GTK_ENTRY(app->entry_max), "To ID");
 	gtk_editable_set_width_chars(GTK_EDITABLE(app->entry_max), 8);
-	app->label_status = gtk_label_new("Pronto");
+	app->label_status = gtk_label_new("Ready");
 
 	gtk_box_append(GTK_BOX(toolbar), btn_add);
 	gtk_box_append(GTK_BOX(toolbar), btn_edit);
@@ -468,7 +468,7 @@ int main(int argc, char **argv)
 	GtkApplication *gtk_app;
 	int status;
 	memset(&app, 0, sizeof(app));
-	if (vlc_btree_open(&app.tree, "anagrafica_gtk4.db", sizeof(cliente_t)) != VLC_BTREE_OK)
+	if (vlc_btree_open(&app.tree, "anagrafica_gtk4.db", sizeof(customer_t)) != VLC_BTREE_OK)
 		return 1;
 	gtk_app = gtk_application_new("it.vincenzo.vlcbtree.grid", G_APPLICATION_DEFAULT_FLAGS);
 	g_signal_connect(gtk_app, "activate", G_CALLBACK(on_activate), &app);

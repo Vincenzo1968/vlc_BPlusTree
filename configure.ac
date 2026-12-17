@@ -1,5 +1,5 @@
 AC_PREREQ([2.69])
-AC_INIT(libvlcbtree, 0.1.0, vincenzolocicero68@gmail.com)
+AC_INIT(libvlcbtree, 1.0.0, vincenzolocicero68@gmail.com)
 AC_CONFIG_SRCDIR([src/vlc_btree.c])
 AC_CONFIG_HEADERS([config.h])
 AC_CONFIG_MACRO_DIRS([m4])

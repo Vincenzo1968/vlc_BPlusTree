@@ -47,3 +47,22 @@ vgcore.*
 *.dll
 *.dll.a
 *.lib
+
+# Distribuzione (make dist / distcheck)
+*.tar.gz
+*.tar.bz2
+*.tar.xz
+*.zip
+/libvlcbtree-*/
+
+# Database creati dagli esempi
+*.db
+
+# Test suite Autotools (per quando aggiungerai dei TESTS a make check)
+/test-driver
+*.trs
+
+# Extra Windows/MSVC
+*.obj
+*.exp
+*.pdb

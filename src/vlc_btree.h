@@ -110,4 +110,4 @@ extern "C"
 }
 #endif
 
-#endif /* VLC_BTREE_H */
+#endif // VLC_BTREE_H
