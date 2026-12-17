@@ -23,13 +23,8 @@
   {\Huge\color{chapterblue}}
   [\vspace{6pt}{\color{chapterblue}\titlerule[1.5pt]}]
 
-\titleformat{\section}
-  {\normalfont\sffamily\Large\bfseries\color{chapterblue}}
-  {\thesection}{1em}{}
-
-\titleformat{\subsection}
-  {\normalfont\sffamily\large\bfseries\color{chapterblue}}
-  {\thesubsection}{1em}{}
+\titleformat{\section}{\normalfont\sffamily\Large\bfseries\color{chapterblue}}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalfont\sffamily\large\bfseries\color{chapterblue}}{\thesubsection}{1em}{}
 
 \lstset{
     backgroundcolor=\color{codebg},
@@ -42,25 +37,23 @@
 }
 
 \title{\sffamily\textbf{\color{chapterblue}Implementazione di un Indice B+Tree in Linguaggio C}\\
-\large Guida pratica passo-passo con Autotools e gestione su disco}
+\large Guida pratica passo-passo con Autotools, LRU Cache, GTK4 e supporto Windows}
 \author{Vincenzo Lo Cicero\\
 \texttt{vincenzolocicero68@gmail.com}\\
 \small Licenza: GNU GPLv3 o successiva}
 \date{\today}
 
 \begin{document}
-
 \maketitle
 \tableofcontents
-
-\input{cap00_git.tex}
-\input{cap01_pager.tex}
-\input{cap02_leaf.tex}
-\input{cap03_split.tex}
-\input{cap04_delete.tex}
-\input{cap05_cursors.tex}
-\input{cap06_gtk4_viewer.tex}
-\input{cap07_gtk4_grid.tex}
-\input{cap08_lru_cache.tex}
-
+\input{it/cap00_git.tex}
+\input{it/cap01_pager.tex}
+\input{it/cap02_leaf.tex}
+\input{it/cap03_split.tex}
+\input{it/cap04_delete.tex}
+\input{it/cap05_cursors.tex}
+\input{it/cap06_gtk4_viewer.tex}
+\input{it/cap07_gtk4_grid.tex}
+\input{it/cap08_lru_cache.tex}
+\input{it/cap09_windows.tex}
 \end{document}

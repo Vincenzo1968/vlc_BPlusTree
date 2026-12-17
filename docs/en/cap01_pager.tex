@@ -1,0 +1,26 @@
+\chapter{Disk Pagination and Superblock (Page 0)}
+
+A disk-based B+Tree operates on fixed-size blocks called \textbf{pages} rather than individual bytes. In \texttt{libvlcbtree}, each page is exactly \textbf{4096 bytes} (\texttt{VLC\_BTREE\_PAGE\_SIZE}), matching standard OS memory pages and filesystem blocks.
+
+\section{Portable Little-Endian Serialization}
+Writing raw C structs directly via \texttt{fwrite} is unsafe across platforms due to compiler struct padding and CPU endianness differences. Instead, explicit helper functions (\texttt{write\_u32\_le}, \texttt{write\_u64\_le}) serialize every field into a 4096-byte buffer in \textbf{Little-Endian} order.
+
+\section{Page 0 Binary Layout (Superblock)}
+Page 0 (file offsets $0 \dots 4095$) stores the global metadata of the database file:
+
+\begin{center}
+\begin{tabular}{|c|c|p{9.2cm}|}
+\hline
+\textbf{Offset} & \textbf{Size} & \textbf{Field and Description} \\
+\hline
+0 & 8 bytes & \texttt{magic}: file signature \texttt{"VLCBTR01"} \\
+8 & 4 bytes & \texttt{page\_size}: page size in bytes (always 4096) \\
+12 & 4 bytes & \texttt{root\_page}: root page number (0 when empty) \\
+16 & 4 bytes & \texttt{num\_pages}: total allocated pages in the file \\
+20 & 4 bytes & \texttt{record\_size}: fixed payload size per record \\
+24 & 8 bytes & \texttt{num\_records}: total active records stored \\
+32 & 4 bytes & \texttt{free\_page\_head}: head of the recycled free-page list \\
+36 & 4 bytes & \texttt{free\_page\_count}: number of pages in the free-list \\
+\hline
+\end{tabular}
+\end{center}

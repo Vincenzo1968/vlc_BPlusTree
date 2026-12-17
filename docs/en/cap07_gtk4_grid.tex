@@ -1,0 +1,10 @@
+\chapter{Spreadsheet-Style Data Grid with \texttt{GtkColumnView}}
+
+In GTK4, \textbf{\texttt{GtkColumnView}} provides a modern Model-View grid widget backed by a \texttt{GListStore} and \texttt{GtkSingleSelection}.
+
+\section{CRUD Operations and Range Filtering}
+\texttt{examples/c/gtk4\_grid} persists customer records (\texttt{cliente\_t}) in \texttt{anagrafica\_gtk4.db}:
+\begin{itemize}
+    \item \textbf{Cursor-Driven Loading \& Range Filter:} populates rows via \texttt{vlc\_btree\_cursor\_first} or \texttt{vlc\_btree\_cursor\_seek} when filtering by \texttt{[Min ID, Max ID]}.
+    \item \textbf{Insert, Edit, and Delete:} supports modal dialogs for \texttt{vlc\_btree\_insert}, double-click row editing via \texttt{vlc\_btree\_update}, and row removal via \texttt{vlc\_btree\_delete}.
+\end{itemize}

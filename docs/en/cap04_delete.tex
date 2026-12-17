@@ -1,0 +1,14 @@
+\chapter{Deletion with Rebalancing and Free-Page Recycling}
+
+Deleting a key requires maintaining a minimum occupancy threshold of $\lfloor \text{max\_keys} / 2 \rfloor$ in every non-root node to prevent tree degeneration.
+
+\section{Rebalancing Strategies}
+When a node drops below its minimum key count (\textit{underflow}), the engine applies three ordered steps:
+\begin{enumerate}
+    \item \textbf{Redistribute from Left Sibling (Borrow Left):} if the left sibling sharing the same parent has spare keys, move its rightmost entry into the underflowing node and update the separating key in the parent.
+    \item \textbf{Redistribute from Right Sibling (Borrow Right):} otherwise, if the right sibling has spare keys, move its leftmost entry into the underflowing node and update the parent's separator key.
+    \item \textbf{Coalesce (Merge):} if neither sibling can spare an entry, merge the right node into the left node, link \texttt{next\_leaf}/\texttt{prev\_leaf}, push the emptied page onto the Superblock \textbf{Free-List}, and remove the separator key from the parent.
+\end{enumerate}
+
+\section{Upward Propagation and Root Collapse}
+If removing a separator causes an internal parent to underflow, the exact same borrow/merge logic propagates upward. When the root node drops to $0$ keys, its sole remaining child becomes the new root, shrinking the tree height by 1.

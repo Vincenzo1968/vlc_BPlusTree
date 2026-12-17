@@ -1,0 +1,59 @@
+\documentclass[11pt,a4paper]{report}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{amsmath}
+\usepackage{microtype}
+\usepackage{mathpazo}
+\usepackage[scaled=0.92]{helvet}
+\usepackage{courier}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage[bookmarks=true,bookmarksnumbered=true,colorlinks=true,linkcolor=chapterblue]{hyperref}
+
+\definecolor{chapterblue}{RGB}{0, 119, 179}
+\definecolor{codebg}{RGB}{246, 248, 250}
+\definecolor{codeframe}{RGB}{210, 218, 226}
+
+\titleformat{\chapter}[display]
+  {\normalfont\sffamily\bfseries}
+  {\filleft\MakeUppercase{\small\lsstyle Chapter}\hspace{6pt}\fontsize{36}{40}\selectfont\color{chapterblue}\thechapter}
+  {12pt}
+  {\Huge\color{chapterblue}}
+  [\vspace{6pt}{\color{chapterblue}\titlerule[1.5pt]}]
+
+\titleformat{\section}{\normalfont\sffamily\Large\bfseries\color{chapterblue}}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalfont\sffamily\large\bfseries\color{chapterblue}}{\thesubsection}{1em}{}
+
+\lstset{
+    backgroundcolor=\color{codebg},
+    rulecolor=\color{codeframe},
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    frame=single,
+    keywordstyle=\color{chapterblue}\bfseries,
+    commentstyle=\color{gray}\itshape
+}
+
+\title{\sffamily\textbf{\color{chapterblue}Implementing a Disk-Based B+Tree Index in C}\\
+\large Step-by-step guide with GNU Autotools, LRU Page Cache, GTK4, and Windows support}
+\author{Vincenzo Lo Cicero\\
+\texttt{vincenzolocicero68@gmail.com}\\
+\small License: GNU GPLv3 or later}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\input{en/cap00_git.tex}
+\input{en/cap01_pager.tex}
+\input{en/cap02_leaf.tex}
+\input{en/cap03_split.tex}
+\input{en/cap04_delete.tex}
+\input{en/cap05_cursors.tex}
+\input{en/cap06_gtk4_viewer.tex}
+\input{en/cap07_gtk4_grid.tex}
+\input{en/cap08_lru_cache.tex}
+\input{en/cap09_windows.tex}
+\end{document}

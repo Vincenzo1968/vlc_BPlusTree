@@ -1,0 +1,18 @@
+\chapter{Cross-Compilation for Windows (MinGW-w64 and Wine)}
+
+\texttt{libvlcbtree} builds natively on both POSIX systems and Windows without external dependencies.
+
+\section{Platform Abstraction}
+\begin{itemize}
+    \item \textbf{Locking:} uses \texttt{pthread\_mutex\_t} on POSIX and \texttt{CRITICAL\_SECTION} under \texttt{\_WIN32}.
+    \item \textbf{DLL Exports:} \texttt{VLC\_BTREE\_API} expands to \texttt{\_\_declspec(dllexport)} when building the Windows DLL.
+    \item \textbf{Binary Compatibility:} Little-Endian serialization ensures database files are interchangeable between Linux and Windows.
+\end{itemize}
+
+\section{Building Windows Binaries from Linux}
+\begin{lstlisting}[language=bash]
+mkdir -p /tmp/build_win64 && cd /tmp/build_win64
+/path/to/repo/configure --host=x86_64-w64-mingw32
+make -j4
+WINEPATH="$(pwd)/src/.libs" wine examples/.libs/example_console.exe
+\end{lstlisting}

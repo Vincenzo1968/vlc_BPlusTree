@@ -1,0 +1,9 @@
+\chapter{Interactive Visual Debugger with GTK4 and Cairo}
+
+To visualize splits, redistribution, and merges live on screen, \texttt{examples/c/gtk4} implements an interactive viewer using \textbf{GTK4} and \textbf{Cairo}.
+
+\section{Pedagogical Node Sizing}
+By configuring \texttt{record\_size = 900} bytes, each 4096-byte leaf page holds at most $\lfloor 4080 / 908 \rfloor = \mathbf{4\text{ keys}}$. Consequently, inserting just 5 keys triggers a leaf split immediately, and deleting keys demonstrates borrowing and merging in real time.
+
+\section{Rendering via \texttt{vlc\_btree\_inspect}}
+The drawing callback queries the engine exclusively through \texttt{vlc\_btree\_inspect}, rendering internal nodes in blue, leaf nodes in green, parent-child edges, horizontal \texttt{next\_leaf} links, and gold highlights for searched keys.

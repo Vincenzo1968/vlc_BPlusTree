@@ -1,0 +1,25 @@
+\chapter{Compilazione Multipiattaforma per Windows (MinGW-w64 e Wine)}
+
+Uno degli obiettivi architetturali di \texttt{libvlcbtree} \`e la piena portabilit\`a tra sistemi POSIX (Linux, macOS, BSD) e Microsoft Windows senza alcuna dipendenza esterna obbligatoria.
+
+\section{Astrazione del livello di sistema}
+Nel file \texttt{src/vlc\_btree.c} tutte le primitive dipendenti dal sistema operativo sono isolate:
+\begin{itemize}
+    \item \textbf{Sincronizzazione Thread-Safe:} su sistemi POSIX utilizziamo \texttt{pthread\_mutex\_t}, mentre su Windows (\texttt{\#ifdef \_WIN32}) utilizziamo \texttt{CRITICAL\_SECTION}.
+    \item \textbf{Esportazione simboli DLL:} nell'header \texttt{vlc\_btree.h} la macro \texttt{VLC\_BTREE\_API} si espande in \texttt{\_\_declspec(dllexport)} durante la compilazione della libreria su Windows e in \texttt{\_\_attribute\_\_((visibility("default")))} su GCC/Clang.
+    \item \textbf{Formato binario portabile:} grazie alla serializzazione esplicita Little-Endian, un file database \texttt{.db} generato su Linux pu\`o essere copiato e aperto direttamente su Windows e viceversa.
+\end{itemize}
+
+\section{Cross-compilazione da Linux con Autotools}
+Utilizzando una directory di build separata (\textit{out-of-tree build}) e il compilatore \texttt{x86\_64-w64-mingw32-gcc}, GNU Libtool genera automaticamente la libreria dinamica \texttt{libvlcbtree-0.dll}, la libreria di importazione \texttt{libvlcbtree.dll.a} e la libreria statica \texttt{libvlcbtree.a}:
+
+\begin{lstlisting}[language=bash]
+mkdir -p /tmp/build_win64 && cd /tmp/build_win64
+/percorso/progetto/configure --host=x86_64-w64-mingw32
+make -j4
+\end{lstlisting}
+
+Per verificare immediatamente l'eseguibile Windows su Linux tramite \textbf{Wine}:
+\begin{lstlisting}[language=bash]
+WINEPATH="$(pwd)/src/.libs" wine examples/.libs/example_console.exe
+\end{lstlisting}

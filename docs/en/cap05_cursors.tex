@@ -1,0 +1,13 @@
+\chapter{Cursors, Range Queries, In-Place Updates, and Tree Inspection}
+
+Because leaf pages form a doubly-linked list via \texttt{next\_leaf} and \texttt{prev\_leaf}, sequential scans and range queries execute in $O(1)$ per step without re-traversing upper levels.
+
+\section{Cursor API (\texttt{vlc\_btree\_cursor\_t})}
+\begin{itemize}
+    \item \texttt{vlc\_btree\_cursor\_first} / \texttt{last}: descend directly to the leftmost or rightmost leaf entry.
+    \item \texttt{vlc\_btree\_cursor\_seek(cursor, key)}: locate the target leaf and position at the first key $\ge \text{key}$.
+    \item \texttt{vlc\_btree\_cursor\_next} / \texttt{prev}: step forward or backward across leaf cells and page boundaries.
+\end{itemize}
+
+\section{In-Place Updates and Structural Inspection}
+\texttt{vlc\_btree\_update} overwrites a record's payload directly inside its leaf cell without altering keys. \texttt{vlc\_btree\_inspect} performs a pre-order traversal invoking a user callback with page metadata, keys, and level information.

@@ -1,0 +1,17 @@
+\chapter{Internal Nodes, Multi-Level Traversal, and Splitting}
+
+When a leaf page reaches capacity, it must split into two pages and propagate a separator key upward, introducing \textbf{Internal Nodes}.
+
+\section{Internal Node Layout (4096 bytes)}
+After the 16-byte node header, an internal node stores an initial child pointer $P_0$ (4 bytes) followed by $K$ sorted entries $(k_i, P_{i+1})$ of $8 + 4 = 12$ bytes each:
+\[
+P_0 \;|\; (k_0, P_1) \;|\; (k_1, P_2) \;|\; \dots \;|\; (k_{K-1}, P_K)
+\]
+This yields a fan-out of up to $\lfloor (4096 - 20) / 12 \rfloor = 339$ keys and $340$ children per internal page.
+
+\section{Leaf Split vs. Internal Split}
+\begin{enumerate}
+    \item \textbf{Leaf Split (Copy-Up):} a full leaf is split into left page $L$ and right page $R$. Since all records must remain at the leaf level, the first key of $R$ is \textbf{copied} into the parent node while staying in $R$, and the doubly-linked list pointers (\texttt{next\_leaf}, \texttt{prev\_leaf}) are updated.
+    \item \textbf{Internal Split (Push-Up):} if an internal parent is also full, its $K+1$ keys and $K+2$ children are split around median index $m$. Key $k_m$ is \textbf{moved} (pushed up, not duplicated) into the higher ancestor, and transferred children have their \texttt{parent\_page} updated.
+    \item \textbf{Root Growth:} splitting the root allocates a new root page with 1 key and 2 children, increasing tree height by 1.
+\end{enumerate}

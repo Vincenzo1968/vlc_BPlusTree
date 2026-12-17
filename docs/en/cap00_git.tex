@@ -1,0 +1,24 @@
+\chapter*{Chapter 0: Project Management with Git}
+\addcontentsline{toc}{chapter}{Chapter 0: Project Management with Git}
+
+This project does not rely on duplicated source folders (such as \texttt{step\_01}, \texttt{step\_02}, etc.). Instead, it uses \textbf{Git} commits and annotated \textbf{Tags} to keep the source tree clean while preserving every developmental milestone.
+
+\section{Inspecting the Step History}
+Each chapter in this manual corresponds to a specific commit and tag in the repository. To list all milestones:
+\begin{lstlisting}[language=bash]
+git tag -n1
+\end{lstlisting}
+
+\section{Checking Out a Specific Step into a Temporary Folder}
+To inspect, build, or benchmark an earlier milestone (for example, Step 1) without altering your main working directory, use \texttt{git worktree}:
+\begin{lstlisting}[language=bash]
+git worktree add /tmp/study_step1 v0.1-step1
+cd /tmp/study_step1
+autoreconf -fi && ./configure && make -j4
+\end{lstlisting}
+
+\section{Cleaning Up the Temporary Worktree}
+Once finished, return to the project root and remove the temporary worktree cleanly:
+\begin{lstlisting}[language=bash]
+git worktree remove /tmp/study_step1
+\end{lstlisting}

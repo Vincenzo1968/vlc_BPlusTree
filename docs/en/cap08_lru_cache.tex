@@ -1,0 +1,10 @@
+\chapter{Performance Optimization with an In-RAM LRU Page Cache}
+
+Top-down B+Tree traversals repeatedly access hot pages such as the root and upper internal nodes. To eliminate redundant disk reads and flushes, the Pager incorporates a \textbf{64-slot write-back LRU cache} (\texttt{VLC\_BTREE\_CACHE\_CAPACITY = 64}, 256 KB per handle).
+
+\section{Write-Back Policy and Cache Statistics}
+\begin{itemize}
+    \item \textbf{Cache Hit:} returns cached 4096-byte pages directly from RAM while updating \texttt{last\_used}.
+    \item \textbf{Eviction:} when full, evicts the least-recently-used slot, flushing it to disk first if \texttt{dirty == 1}.
+    \item \textbf{Flush on Close:} \texttt{vlc\_btree\_close} flushes all dirty slots before updating Page 0.
+\end{itemize}

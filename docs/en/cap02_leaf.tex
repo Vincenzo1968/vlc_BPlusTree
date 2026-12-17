@@ -1,0 +1,25 @@
+\chapter{Leaf Node Layout, Binary Search, and Base Insertion}
+
+Every B+Tree node page (internal or leaf) begins with a common \textbf{16-byte header} (\texttt{NODE\_HEADER\_SIZE}):
+
+\begin{center}
+\begin{tabular}{|c|c|p{9.2cm}|}
+\hline
+\textbf{Offset} & \textbf{Size} & \textbf{Field and Description} \\
+\hline
+0 & 1 byte & \texttt{node\_type}: \texttt{1} = Internal Node, \texttt{2} = Leaf Node \\
+1 & 1 byte & \texttt{is\_root}: \texttt{1} if root node, \texttt{0} otherwise \\
+2 & 2 bytes & \texttt{num\_keys}: current number of keys in the node \\
+4 & 4 bytes & \texttt{parent\_page}: parent page number (0 for root) \\
+8 & 4 bytes & \texttt{next\_leaf}: next leaf page number (0 if rightmost) \\
+12 & 4 bytes & \texttt{prev\_leaf}: previous leaf page number (0 if leftmost) \\
+\hline
+\end{tabular}
+\end{center}
+
+\section{Leaf Capacity and Binary Search}
+Each leaf cell stores an 8-byte signed integer key (\texttt{int64\_t}) followed by \texttt{record\_size} payload bytes. The maximum number of keys per leaf is:
+\[
+\text{leaf\_max\_keys} = \left\lfloor \frac{4096 - 16}{8 + \text{record\_size}} \right\rfloor
+\]
+Because cells are kept strictly sorted by key, both point lookups (\texttt{vlc\_btree\_find}) and insertion slot searches use binary search (\texttt{leaf\_lower\_bound}) in $O(\log_2 K)$ time.
