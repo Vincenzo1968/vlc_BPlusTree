@@ -39,3 +39,11 @@ vgcore.*
 /examples/example_console
 /examples/example_gtk4
 /examples/example_gtk4_grid
+
+*.dirstamp
+
+/build-win64/
+*.exe
+*.dll
+*.dll.a
+*.lib
