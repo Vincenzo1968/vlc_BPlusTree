@@ -1,6 +1,6 @@
 # libvlcbtree
 
-[![CI](https://https://github.com/actions/workflows/ci.yml/badge.svg)](https://https://github.com/actions/workflows/ci.yml)
+[![CI](https://github.com/actions/workflows/ci.yml/badge.svg)](https://github.com/actions/workflows/ci.yml)
 
 ![License](https://img.shields.io/badge/License-GPLv3-blue.svg)
 ![Language](https://img.shields.io/badge/Language-C11-00599C.svg)
