@@ -1,5 +1,13 @@
 # libvlcbtree
 
+[![CI](https://github.com)](https://github.com)
+
+![License](https://shields.io)
+![Language](https://shields.io)
+![Platform](https://shields.io)
+![Dependencies](https://shields.io)
+![Release](https://shields.io)
+
 **libvlcbtree** is a self-contained, thread-safe, disk-based **B+Tree** storage engine written in pure **C11** with zero mandatory external dependencies.
 
 It features fixed **4096-byte page allocation**, portable **Little-Endian** binary serialization, a **64-page write-back LRU RAM cache**, doubly-linked leaf cursors for fast range queries, automatic **free-page recycling**, full **rebalancing deletion** (redistribution and coalescing), cross-platform **GNU Autotools / Libtool** build support (Linux `.so`/`.a` and Windows `.dll`/`.lib`), **GTK4** visual tools, and step-by-step manuals in both **English** and **Italian**.
