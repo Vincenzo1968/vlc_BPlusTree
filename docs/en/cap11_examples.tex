@@ -1,0 +1,69 @@
+\chapter{Practical Guide to Examples and Tests}
+
+This appendix shows how to build and run the ready-to-use examples under \texttt{examples/c/} and the automated test suite under \texttt{tests/}.
+
+\section{Building}
+
+From the root directory of \texttt{vlc\_BPlusTree}, configure and build the project:
+
+\begin{lstlisting}[language=bash]
+./configure
+make -j4
+make check
+\end{lstlisting}
+
+\section{\texttt{example\_console}: Fixed-Length Records}
+
+Console program that inserts 1000 fixed-length records, updates a key, runs ascending/descending scans and range queries, and prints node inspection and LRU cache statistics:
+
+\begin{lstlisting}[language=bash]
+./examples/c/console/fixedlen/example_console
+\end{lstlisting}
+
+\section{\texttt{example\_console\_varlen}: Variable-Length Records}
+
+Console program demonstrating the \texttt{VLCBTR02} format by inserting, reading, updating, and deleting records with variable-length payloads:
+
+\begin{lstlisting}[language=bash]
+./examples/c/console/varlen/example_console_varlen
+\end{lstlisting}
+
+\section{\texttt{example\_gtk4}: Interactive Tree Viewer}
+
+GTK4 graphical interface that draws internal nodes, leaf nodes, parent-child links, and \texttt{next\_leaf} pointers in real time during insertions, searches, and deletions:
+
+\begin{lstlisting}[language=bash]
+./examples/c/gtk4/example_gtk4
+\end{lstlisting}
+
+\section{\texttt{example\_gtk4\_grid}: Fixed-Length Record Grid}
+
+Tabular address-book manager (\texttt{GtkColumnView}) backed by fixed-size records (\texttt{customer\_t}):
+
+\begin{lstlisting}[language=bash]
+./examples/c/gtk4_grid/example_gtk4_grid
+\end{lstlisting}
+
+\begin{enumerate}
+    \item Use \textbf{Add}, \textbf{Edit}, and \textbf{Delete} (or double-click a row) to manage records.
+    \item Use \textbf{Populate 200} to quickly populate 200 sample records.
+    \item Filter a key range using \textbf{From ID}, \textbf{To ID}, and \textbf{Filter Range}.
+\end{enumerate}
+
+\section{\texttt{example\_gtk4\_grid\_varlen}: Variable-Length Record Grid}
+
+Variable-length variant of the GTK4 grid: the \textbf{Name}, \textbf{Last Name}, \textbf{City}, and \textbf{EMail} fields are dynamically packed with no fixed size limits using \texttt{vlc\_btree\_insert\_var} and \texttt{vlc\_btree\_update\_var}.
+
+\begin{lstlisting}[language=bash]
+./examples/c/gtk4_grid_varlen/example_gtk4_grid_varlen
+\end{lstlisting}
+
+The \textbf{Bytes} column and the status bar display the actual payload size in bytes stored inside variable-length leaf pages.
+
+\section{Cleaning Up Temporary Files}
+
+The examples create \texttt{.db} database files in the current directory. You can remove them at any time with:
+
+\begin{lstlisting}[language=bash]
+rm -f *.db
+\end{lstlisting}

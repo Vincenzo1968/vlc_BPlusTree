@@ -68,5 +68,21 @@ vgcore.*
 *.pdb
 
 # Variable-length example
-/examples/c/varlen/example_varlen
 /tests/test_varlen
+
+# Console examples
+/examples/c/console/fixedlen/example_console
+/examples/c/console/varlen/example_console_varlen
+
+# GTK4 examples
+/examples/c/gtk4/example_gtk4
+/examples/c/gtk4_grid/example_gtk4_grid
+
+# Test suite
+/tests/test_varlen
+tests/test_fixedlen
+tests/test_varlen
+examples/c/console/fixedlen/example_console
+examples/c/console/varlen/example_console_varlen
+examples/c/gtk4_grid_varlen/example_gtk4_grid_varlen
+libvlcbtree-*.tar.gz

@@ -1,0 +1,69 @@
+\chapter{Guida Pratica agli Esempi e ai Test}
+
+Questa appendice mostra come compilare ed eseguire gli esempi pronti all'uso nella cartella \texttt{examples/c/} e la suite di test automatici nella cartella \texttt{tests/}.
+
+\section{Compilazione}
+
+Dalla cartella principale di \texttt{vlc\_BPlusTree}, configura e compila il progetto:
+
+\begin{lstlisting}[language=bash]
+./configure
+make -j4
+make check
+\end{lstlisting}
+
+\section{\texttt{example\_console}: Record a Lunghezza Fissa}
+
+Programma da terminale che inserisce 1000 record a lunghezza fissa, aggiorna una chiave, esegue scansioni crescenti/decrescenti e range query, e stampa le statistiche di ispezione e cache LRU:
+
+\begin{lstlisting}[language=bash]
+./examples/c/console/fixedlen/example_console
+\end{lstlisting}
+
+\section{\texttt{example\_console\_varlen}: Record a Lunghezza Variabile}
+
+Programma da terminale che dimostra il formato \texttt{VLCBTR02} inserendo, leggendo, aggiornando ed eliminando record con payload di lunghezza variabile:
+
+\begin{lstlisting}[language=bash]
+./examples/c/console/varlen/example_console_varlen
+\end{lstlisting}
+
+\section{\texttt{example\_gtk4}: Visualizzatore dell'Albero}
+
+Interfaccia grafica GTK4 che disegna in tempo reale nodi interni, foglie, collegamenti padre-figlio e puntatori \texttt{next\_leaf} durante inserimenti, ricerche ed eliminazioni:
+
+\begin{lstlisting}[language=bash]
+./examples/c/gtk4/example_gtk4
+\end{lstlisting}
+
+\section{\texttt{example\_gtk4\_grid}: Griglia Record a Lunghezza Fissa}
+
+Piccolo gestore anagrafico tabellare (\texttt{GtkColumnView}) basato su record a dimensione fissa (\texttt{customer\_t}):
+
+\begin{lstlisting}[language=bash]
+./examples/c/gtk4_grid/example_gtk4_grid
+\end{lstlisting}
+
+\begin{enumerate}
+    \item Usa \textbf{Add}, \textbf{Edit} e \textbf{Delete} (oppure il doppio clic su una riga) per gestire i record.
+    \item Usa \textbf{Populate 200} per popolare rapidamente 200 anagrafiche di prova.
+    \item Filtra un intervallo di chiavi con \textbf{From ID}, \textbf{To ID} e \textbf{Filter Range}.
+\end{enumerate}
+
+\section{\texttt{example\_gtk4\_grid\_varlen}: Griglia Record a Lunghezza Variabile}
+
+Variante a lunghezza variabile della griglia GTK4: i campi \textbf{Name}, \textbf{Last Name}, \textbf{City} ed \textbf{EMail} vengono serializzati dinamicamente senza limiti di dimensione fissa usando \texttt{vlc\_btree\_insert\_var} e \texttt{vlc\_btree\_update\_var}.
+
+\begin{lstlisting}[language=bash]
+./examples/c/gtk4_grid_varlen/example_gtk4_grid_varlen
+\end{lstlisting}
+
+La colonna \textbf{Bytes} e la barra di stato mostrano la dimensione effettiva in byte dei payload memorizzati nelle pagine foglia a lunghezza variabile.
+
+\section{Pulizia dei file temporanei}
+
+Gli esempi creano file di database \texttt{.db} nella directory corrente. Puoi rimuoverli in qualsiasi momento con:
+
+\begin{lstlisting}[language=bash]
+rm -f *.db
+\end{lstlisting}
