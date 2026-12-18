@@ -110,6 +110,8 @@ extern "C"
 	VLC_BTREE_API vlc_btree_err_t vlc_btree_insert_var(vlc_btree_t *tree, int64_t key, const void *record, uint32_t len);
 	VLC_BTREE_API vlc_btree_err_t vlc_btree_find_var(vlc_btree_t *tree, int64_t key, void *out_record, uint32_t cap, uint32_t *out_len);
 	VLC_BTREE_API vlc_btree_err_t vlc_btree_record_len(vlc_btree_t *tree, int64_t key, uint32_t *out_len);
+	VLC_BTREE_API vlc_btree_err_t vlc_btree_update_var(vlc_btree_t *tree, int64_t key, const void *record, uint32_t len);
+	VLC_BTREE_API vlc_btree_err_t vlc_btree_cursor_current_var(vlc_btree_cursor_t *cursor, int64_t *out_key, void *out_record, uint32_t cap, uint32_t *out_len);
 
 	VLC_BTREE_API vlc_btree_err_t vlc_btree_inspect(vlc_btree_t *tree, vlc_btree_inspect_cb cb, void *user_data);
 
