@@ -1,0 +1,112 @@
+\chapter{Variable-Length Records with Slotted Pages}
+
+In the previous chapters, we implemented a B+Tree with \textbf{fixed-length} records: each record occupies exactly \texttt{record\_size} bytes, and the maximum number of keys per leaf is calculated as:
+\[
+\text{leaf\_max\_keys} = \left\lfloor \frac{4096 - 16}{8 + \text{record\_size}} \right\rfloor
+\]
+
+This approach is simple and fast, but has two limitations:
+\begin{enumerate}
+    \item \textbf{Space waste}: if records are small (e.g., 20 bytes), a leaf can hold many (up to 136), but if they are large (e.g., 200 bytes), it holds few (20).
+    \item \textbf{Flexibility}: we cannot store records of different sizes in the same tree.
+\end{enumerate}
+
+In this chapter, we implement support for \textbf{variable-length records} using \textbf{slotted pages}, the same technique used by SQLite and many relational databases.
+
+\section{Format v2: VLCBTR02}
+
+To distinguish fixed-length files from variable-length ones, we introduce a new \textbf{magic number}:
+\begin{itemize}
+    \item \texttt{VLCBTR01}: fixed format (record\_size > 0)
+    \item \texttt{VLCBTR02}: variable format (record\_size == 0)
+\end{itemize}
+
+The \texttt{vlc\_btree\_open} function accepts \texttt{record\_size = 0} to create a variable tree, and the magic is written in the header (page 0, offset 0).
+
+\section{Slotted Leaf Layout (4096 bytes)}
+
+\begin{center}
+\begin{tabular}{|c|c|p{9.5cm}|}
+\hline
+\textbf{Offset} & \textbf{Size} & \textbf{Field} \\
+\hline
+0 & 1 byte & \texttt{node\_type}: 2 = Leaf Node \\
+1 & 1 byte & \texttt{is\_root} \\
+2 & 2 byte & \texttt{num\_keys} \\
+4 & 4 byte & \texttt{parent\_page} \\
+8 & 4 byte & \texttt{next\_leaf} \\
+12 & 4 byte & \texttt{prev\_leaf} \\
+16 & 2 byte & \texttt{payload\_used} (total bytes of live payloads) \\
+18 & 2 byte & \texttt{frag} (bytes lost in holes) \\
+20 & 12 $\times$ n & \textbf{Slot directory} (grows forward) \\
+\hline
+\end{tabular}
+\end{center}
+
+Each slot occupies \textbf{12 bytes}:
+\begin{itemize}
+    \item \texttt{key} (i64, 8 bytes): the key
+    \item \texttt{off} (u16, 2 bytes): absolute offset of the payload in the page
+    \item \texttt{len} (u16, 2 bytes): record length
+\end{itemize}
+
+\textbf{Payloads} are packed from the end of the page (4096) downward, growing backward. The contiguous free space is between the end of the directory and the start of the payloads (\texttt{low\_water}).
+
+\section{Key Formulas}
+
+\begin{align*}
+\text{USABLE} &= 4096 - 20 = 4076 \\
+\text{total\_free} &= \text{USABLE} - 12 \times n - \text{payload\_used} \\
+\text{contig\_free} &= \text{total\_free} - \text{frag} \\
+\text{MAX\_RECORD} &= \text{USABLE} - 12 = 4064 \\
+\text{UNDERFULL} &= \text{used\_bytes} < \text{USABLE}/2 = 2038
+\end{align*}
+
+\section{API for Variable Records}
+
+The classic functions (\texttt{insert}, \texttt{find}, \texttt{update}) remain for fixed-size DBs. We add:
+
+\begin{lstlisting}[language=C]
+vlc_btree_err_t vlc_btree_insert_var(vlc_btree_t *tree, int64_t key,
+    const void *record, uint32_t len);
+vlc_btree_err_t vlc_btree_find_var(vlc_btree_t *tree, int64_t key,
+    void *out_record, uint32_t cap, uint32_t *out_len);
+vlc_btree_err_t vlc_btree_update_var(vlc_btree_t *tree, int64_t key,
+    const void *record, uint32_t len);
+vlc_btree_err_t vlc_btree_record_len(vlc_btree_t *tree, int64_t key,
+    uint32_t *out_len);
+vlc_btree_err_t vlc_btree_cursor_current_var(vlc_btree_cursor_t *cursor,
+    int64_t *out_key, void *out_record, uint32_t cap, uint32_t *out_len);
+\end{lstlisting}
+
+\section{Operations}
+
+\subsection{Insert}
+If \texttt{contig\_free} $\geq$ \texttt{len}, the payload is written at \texttt{low\_water} - \texttt{len} and a new slot is inserted into the directory in sorted order. If \texttt{contig\_free} $<$ \texttt{len} $\leq$ \texttt{total\_free}, a \textbf{compaction} is performed (copy live payloads to the top, \texttt{frag = 0}) and then insert. If \texttt{len} $>$ \texttt{total\_free}, a \textbf{split} is performed.
+
+\subsection{Split by Byte}
+Unlike the fixed case (split by key count), here we accumulate \texttt{12 + len} for each cell up to half of the total cost, and rebuild both leaves from scratch using \texttt{leaf\_var\_place}.
+
+\subsection{Delete and Rebalance}
+Delete removes the slot and marks the bytes as fragmentation (\texttt{frag += len}). Rebalance checks if the leaf is \texttt{underfull} (\texttt{used\_bytes} $<$ \texttt{USABLE}/2) and attempts borrow/merge with siblings, always in terms of bytes.
+
+\section{Usage Example}
+
+\begin{lstlisting}[language=C]
+vlc_btree_t *t = NULL;
+vlc_btree_open(&t, "varlen.db", 0);  // 0 = variable
+
+const char *msg = "Hello, variable world!";
+vlc_btree_insert_var(t, 42, msg, strlen(msg));
+
+char buf[256];
+uint32_t len;
+vlc_btree_find_var(t, 42, buf, sizeof(buf), &len);
+printf("Got %u bytes: \%.*s\n", len, len, buf);
+
+vlc_btree_close(t);
+\end{lstlisting}
+
+\section{Limits of Step 1}
+
+In this implementation (step 1), a record must fit in a single page (max 4064 bytes). In \textbf{chapter 11} we will add \textbf{overflow chains} for larger records.
