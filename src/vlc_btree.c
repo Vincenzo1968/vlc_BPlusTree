@@ -1918,6 +1918,116 @@ vlc_btree_err_t vlc_btree_cursor_current(vlc_btree_cursor_t *cursor, int64_t *ou
 	return VLC_BTREE_OK;
 }
 
+vlc_btree_err_t vlc_btree_update_var(vlc_btree_t *tree, int64_t key, const void *record, uint32_t len)
+{
+	uint8_t leaf_buf[VLC_BTREE_PAGE_SIZE];
+	uint32_t leaf_page = 0;
+	vlc_btree_err_t err;
+	uint16_t num_keys, pos, old_len;
+
+	if (tree == NULL || (record == NULL && len != 0))
+		return VLC_BTREE_ERR_PARAM;
+	if (len > VLC_BTREE_VAR_MAX_RECORD)
+		return VLC_BTREE_ERR_TOO_BIG;
+
+	mutex_lock(&tree->lock);
+
+	if (tree->record_size != 0)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_MODE;
+	}
+
+	if (tree->root_page == 0)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_NOT_FOUND;
+	}
+
+	if ((err = tree_find_leaf(tree, key, &leaf_page, leaf_buf)) != VLC_BTREE_OK)
+	{
+		mutex_unlock(&tree->lock);
+		return err;
+	}
+
+	num_keys = node_get_num_keys(leaf_buf);
+	pos = leaf_var_lower_bound(leaf_buf, key);
+
+	if (pos >= num_keys || leaf_var_get_key(leaf_buf, pos) != key)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_NOT_FOUND;
+	}
+
+	old_len = leaf_var_get_len(leaf_buf, pos);
+
+	if (len != old_len)
+	{
+		leaf_var_remove_cell(leaf_buf, pos);
+		if (leaf_var_contig_free(leaf_buf) < len && leaf_var_total_free(leaf_buf) >= len)
+			leaf_var_compact(leaf_buf);
+		if (leaf_var_contig_free(leaf_buf) < len)
+		{
+			leaf_var_place(leaf_buf, pos, key, record, old_len);
+			mutex_unlock(&tree->lock);
+			return VLC_BTREE_ERR_TOO_BIG;
+		}
+		leaf_var_place(leaf_buf, pos, key, record, len);
+	}
+	else
+	{
+		uint16_t off = leaf_var_get_off(leaf_buf, pos);
+		if (len > 0)
+			memcpy(leaf_buf + off, record, len);
+	}
+
+	err = pager_write_page(tree, leaf_page, leaf_buf);
+	mutex_unlock(&tree->lock);
+	return err;
+}
+
+vlc_btree_err_t vlc_btree_cursor_current_var(vlc_btree_cursor_t *cursor, int64_t *out_key, void *out_record, uint32_t cap, uint32_t *out_len)
+{
+	uint16_t len;
+
+	if (cursor == NULL || out_len == NULL)
+		return VLC_BTREE_ERR_PARAM;
+
+	mutex_lock(&cursor->tree->lock);
+
+	if (cursor->tree->record_size != 0)
+	{
+		mutex_unlock(&cursor->tree->lock);
+		return VLC_BTREE_ERR_MODE;
+	}
+
+	if (!cursor->valid)
+	{
+		mutex_unlock(&cursor->tree->lock);
+		return VLC_BTREE_ERR_EOF;
+	}
+
+	if (out_key != NULL)
+		*out_key = leaf_var_get_key(cursor->page_buf, cursor->curr_index);
+
+	len = leaf_var_get_len(cursor->page_buf, cursor->curr_index);
+
+	if (out_record != NULL)
+	{
+		if (cap < (uint32_t)len)
+		{
+			*out_len = len;
+			mutex_unlock(&cursor->tree->lock);
+			return VLC_BTREE_ERR_TOO_SMALL;
+		}
+		memcpy(out_record, cursor->page_buf + leaf_var_get_off(cursor->page_buf, cursor->curr_index), len);
+	}
+
+	*out_len = len;
+	mutex_unlock(&cursor->tree->lock);
+	return VLC_BTREE_OK;
+}
+
 vlc_btree_err_t vlc_btree_inspect(vlc_btree_t *tree, vlc_btree_inspect_cb cb, void *user_data)
 {
 	vlc_btree_err_t err;
