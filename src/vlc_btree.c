@@ -45,6 +45,7 @@ typedef pthread_mutex_t vlc_mutex_t;
 
 #define VLC_BTREE_MAGIC "VLCBTR01"
 #define VLC_BTREE_MAGIC_LEN 8U
+#define VLC_BTREE_MAGIC_VAR "VLCBTR02"
 #define VLC_BTREE_MAX_RECORD_SIZE (VLC_BTREE_PAGE_SIZE - 64U)
 
 #define NODE_TYPE_FREE 0U
@@ -54,6 +55,10 @@ typedef pthread_mutex_t vlc_mutex_t;
 #define KEY_SIZE 8U
 #define PAGE_PTR_SIZE 4U
 #define INTERNAL_CELL_SIZE (KEY_SIZE + PAGE_PTR_SIZE)
+#define LEAF_VAR_DIR_BASE 20U
+#define LEAF_VAR_SLOT_SIZE 12U
+#define LEAF_VAR_USABLE (VLC_BTREE_PAGE_SIZE - LEAF_VAR_DIR_BASE)
+#define VLC_BTREE_VAR_MAX_RECORD (LEAF_VAR_USABLE - LEAF_VAR_SLOT_SIZE)
 
 #define VLC_BTREE_CACHE_CAPACITY 64U
 
@@ -91,6 +96,13 @@ struct vlc_btree_cursor
 	int valid;
 	uint8_t page_buf[VLC_BTREE_PAGE_SIZE];
 };
+
+typedef struct
+{
+	int64_t key;
+	uint16_t len;
+	const uint8_t *payload;
+} var_cell_t;
 
 static uint32_t leaf_get_prev(const uint8_t *page);
 static vlc_btree_err_t tree_inspect_node(vlc_btree_t *tree, uint32_t page_num, uint32_t level, vlc_btree_inspect_cb cb, void *user_data);
@@ -149,6 +161,26 @@ static vlc_btree_err_t tree_rebalance_leaf(vlc_btree_t *tree, uint32_t leaf_page
 static vlc_btree_err_t tree_delete_from_parent(vlc_btree_t *tree, uint32_t parent_page, uint16_t key_pos);
 static vlc_btree_err_t tree_rebalance_internal(vlc_btree_t *tree, uint32_t node_page, uint8_t *node_buf);
 
+static uint16_t leaf_var_payload_used(const uint8_t *page);
+static void leaf_var_set_payload_used(uint8_t *page, uint16_t v);
+static uint16_t leaf_var_frag(const uint8_t *page);
+static void leaf_var_set_frag(uint8_t *page, uint16_t v);
+static const uint8_t *leaf_var_slot_c(const uint8_t *page, uint16_t i);
+static uint8_t *leaf_var_slot(uint8_t *page, uint16_t i);
+static int64_t leaf_var_get_key(const uint8_t *page, uint16_t i);
+static uint16_t leaf_var_get_off(const uint8_t *page, uint16_t i);
+static uint16_t leaf_var_get_len(const uint8_t *page, uint16_t i);
+static void leaf_var_set_slot(uint8_t *page, uint16_t i, int64_t key, uint16_t off, uint16_t len);
+static uint16_t leaf_var_used_bytes(const uint8_t *page);
+static uint16_t leaf_var_total_free(const uint8_t *page);
+static uint16_t leaf_var_contig_free(const uint8_t *page);
+static uint16_t leaf_var_low_water(const uint8_t *page);
+static uint16_t leaf_var_lower_bound(const uint8_t *page, int64_t key);
+static void leaf_var_compact(uint8_t *page);
+static void leaf_var_remove_cell(uint8_t *page, uint16_t pos);
+static void leaf_var_remove_cell(uint8_t *page, uint16_t pos);
+static void leaf_var_place(uint8_t *page, uint16_t pos, int64_t key, const void *rec, uint16_t len);
+
 static int mutex_init(vlc_mutex_t *mtx)
 {
 #ifdef _WIN32
@@ -158,6 +190,7 @@ static int mutex_init(vlc_mutex_t *mtx)
 	return pthread_mutex_init(mtx, NULL);
 #endif
 }
+
 static void mutex_destroy(vlc_mutex_t *mtx)
 {
 #ifdef _WIN32
@@ -166,6 +199,7 @@ static void mutex_destroy(vlc_mutex_t *mtx)
 	pthread_mutex_destroy(mtx);
 #endif
 }
+
 static void mutex_lock(vlc_mutex_t *mtx)
 {
 #ifdef _WIN32
@@ -174,6 +208,7 @@ static void mutex_lock(vlc_mutex_t *mtx)
 	pthread_mutex_lock(mtx);
 #endif
 }
+
 static void mutex_unlock(vlc_mutex_t *mtx)
 {
 #ifdef _WIN32
@@ -182,21 +217,25 @@ static void mutex_unlock(vlc_mutex_t *mtx)
 	pthread_mutex_unlock(mtx);
 #endif
 }
+
 static void write_u16_le(uint8_t *buf, uint16_t val)
 {
 	buf[0] = (uint8_t)(val & 0xFFU);
 	buf[1] = (uint8_t)((val >> 8) & 0xFFU);
 }
+
 static uint16_t read_u16_le(const uint8_t *buf)
 {
 	return (uint16_t)(((uint16_t)buf[0]) | ((uint16_t)buf[1] << 8));
 }
+
 static void write_u32_le(uint8_t *buf, uint32_t val)
 {
 	int i;
 	for (i = 0; i < 4; i++)
 		buf[i] = (uint8_t)((val >> (i * 8)) & 0xFFU);
 }
+
 static uint32_t read_u32_le(const uint8_t *buf)
 {
 	uint32_t v = 0;
@@ -205,12 +244,14 @@ static uint32_t read_u32_le(const uint8_t *buf)
 		v |= ((uint32_t)buf[i] << (i * 8));
 	return v;
 }
+
 static void write_u64_le(uint8_t *buf, uint64_t val)
 {
 	int i;
 	for (i = 0; i < 8; i++)
 		buf[i] = (uint8_t)((val >> (i * 8)) & 0xFFULL);
 }
+
 static uint64_t read_u64_le(const uint8_t *buf)
 {
 	uint64_t v = 0;
@@ -219,10 +260,12 @@ static uint64_t read_u64_le(const uint8_t *buf)
 		v |= ((uint64_t)buf[i] << (i * 8));
 	return v;
 }
+
 static void write_i64_le(uint8_t *buf, int64_t val)
 {
 	write_u64_le(buf, (uint64_t)val);
 }
+
 static int64_t read_i64_le(const uint8_t *buf)
 {
 	return (int64_t)read_u64_le(buf);
@@ -237,6 +280,7 @@ static vlc_btree_err_t disk_write_raw(vlc_btree_t *tree, uint32_t page_num, cons
 		return VLC_BTREE_ERR_IO;
 	return VLC_BTREE_OK;
 }
+
 static vlc_btree_err_t disk_read_raw(vlc_btree_t *tree, uint32_t page_num, uint8_t *buf)
 {
 	long offset = (long)page_num * (long)VLC_BTREE_PAGE_SIZE;
@@ -246,6 +290,7 @@ static vlc_btree_err_t disk_read_raw(vlc_btree_t *tree, uint32_t page_num, uint8
 		return VLC_BTREE_ERR_IO;
 	return VLC_BTREE_OK;
 }
+
 static vlc_btree_err_t cache_acquire_slot(vlc_btree_t *tree, uint32_t page_num, uint32_t *out_slot)
 {
 	uint32_t i, lru_slot = 0;
@@ -280,6 +325,7 @@ static vlc_btree_err_t cache_acquire_slot(vlc_btree_t *tree, uint32_t page_num, 
 	*out_slot = lru_slot;
 	return VLC_BTREE_OK;
 }
+
 static vlc_btree_err_t pager_flush_cache(vlc_btree_t *tree)
 {
 	uint32_t i;
@@ -295,6 +341,7 @@ static vlc_btree_err_t pager_flush_cache(vlc_btree_t *tree)
 	}
 	return fflush(tree->fp) == 0 ? VLC_BTREE_OK : VLC_BTREE_ERR_IO;
 }
+
 static vlc_btree_err_t pager_write_page(vlc_btree_t *tree, uint32_t page_num, const uint8_t *buf)
 {
 	uint32_t slot = 0;
@@ -314,6 +361,7 @@ static vlc_btree_err_t pager_write_page(vlc_btree_t *tree, uint32_t page_num, co
 	memcpy(tree->cache[slot].data, buf, VLC_BTREE_PAGE_SIZE);
 	return VLC_BTREE_OK;
 }
+
 static vlc_btree_err_t pager_read_page(vlc_btree_t *tree, uint32_t page_num, uint8_t *buf)
 {
 	uint32_t i, slot = 0;
@@ -343,11 +391,12 @@ static vlc_btree_err_t pager_read_page(vlc_btree_t *tree, uint32_t page_num, uin
 	}
 	return VLC_BTREE_OK;
 }
+
 static vlc_btree_err_t pager_write_header(vlc_btree_t *tree)
 {
 	uint8_t page[VLC_BTREE_PAGE_SIZE];
 	memset(page, 0, sizeof(page));
-	memcpy(page, VLC_BTREE_MAGIC, VLC_BTREE_MAGIC_LEN);
+	memcpy(page, tree->record_size == 0 ? VLC_BTREE_MAGIC_VAR : VLC_BTREE_MAGIC, VLC_BTREE_MAGIC_LEN);
 	write_u32_le(page + 8, tree->page_size);
 	write_u32_le(page + 12, tree->root_page);
 	write_u32_le(page + 16, tree->num_pages);
@@ -357,13 +406,19 @@ static vlc_btree_err_t pager_write_header(vlc_btree_t *tree)
 	write_u32_le(page + 36, tree->free_page_count);
 	return pager_write_page(tree, 0, page);
 }
+
 static vlc_btree_err_t pager_read_header(vlc_btree_t *tree)
 {
 	uint8_t page[VLC_BTREE_PAGE_SIZE];
 	vlc_btree_err_t err = pager_read_page(tree, 0, page);
+	int var_mode;
 	if (err != VLC_BTREE_OK)
 		return err;
-	if (memcmp(page, VLC_BTREE_MAGIC, VLC_BTREE_MAGIC_LEN) != 0)
+	if (memcmp(page, VLC_BTREE_MAGIC, VLC_BTREE_MAGIC_LEN) == 0)
+		var_mode = 0;
+	else if (memcmp(page, VLC_BTREE_MAGIC_VAR, VLC_BTREE_MAGIC_LEN) == 0)
+		var_mode = 1;
+	else
 		return VLC_BTREE_ERR_FORMAT;
 	tree->page_size = read_u32_le(page + 8);
 	if (tree->page_size != VLC_BTREE_PAGE_SIZE)
@@ -374,10 +429,16 @@ static vlc_btree_err_t pager_read_header(vlc_btree_t *tree)
 	tree->num_records = read_u64_le(page + 24);
 	tree->free_page_head = read_u32_le(page + 32);
 	tree->free_page_count = read_u32_le(page + 36);
-	if (tree->record_size == 0 || tree->record_size > VLC_BTREE_MAX_RECORD_SIZE)
+	if (var_mode)
+	{
+		if (tree->record_size != 0)
+			return VLC_BTREE_ERR_FORMAT;
+	}
+	else if (tree->record_size == 0 || tree->record_size > VLC_BTREE_MAX_RECORD_SIZE)
 		return VLC_BTREE_ERR_FORMAT;
 	return VLC_BTREE_OK;
 }
+
 static vlc_btree_err_t pager_alloc_page(vlc_btree_t *tree, uint32_t *out_page_num)
 {
 	uint8_t buf[VLC_BTREE_PAGE_SIZE];
@@ -402,6 +463,7 @@ static vlc_btree_err_t pager_alloc_page(vlc_btree_t *tree, uint32_t *out_page_nu
 	*out_page_num = tree->num_pages++;
 	return VLC_BTREE_OK;
 }
+
 static vlc_btree_err_t pager_free_page(vlc_btree_t *tree, uint32_t page_num)
 {
 	uint8_t buf[VLC_BTREE_PAGE_SIZE];
@@ -420,18 +482,22 @@ static uint16_t node_get_num_keys(const uint8_t *page)
 {
 	return read_u16_le(page + 2);
 }
+
 static void node_set_num_keys(uint8_t *page, uint16_t num_keys)
 {
 	write_u16_le(page + 2, num_keys);
 }
+
 static uint32_t node_get_parent(const uint8_t *page)
 {
 	return read_u32_le(page + 4);
 }
+
 static void node_set_parent(uint8_t *page, uint32_t parent_page)
 {
 	write_u32_le(page + 4, parent_page);
 }
+
 static void node_set_is_root(uint8_t *page, uint8_t is_root)
 {
 	page[1] = is_root;
@@ -459,14 +525,17 @@ static uint32_t leaf_get_next(const uint8_t *page)
 {
 	return read_u32_le(page + 8);
 }
+
 static void leaf_set_next(uint8_t *page, uint32_t next_page)
 {
 	write_u32_le(page + 8, next_page);
 }
+
 static uint32_t leaf_get_prev(const uint8_t *page)
 {
 	return read_u32_le(page + 12);
 }
+
 static void leaf_set_prev(uint8_t *page, uint32_t prev_page)
 {
 	write_u32_le(page + 12, prev_page);
@@ -1042,6 +1111,135 @@ static vlc_btree_err_t tree_rebalance_internal(vlc_btree_t *tree, uint32_t node_
 	}
 }
 
+static uint16_t leaf_var_payload_used(const uint8_t *page)
+{
+	return read_u16_le(page + 16);
+}
+
+static void leaf_var_set_payload_used(uint8_t *page, uint16_t v)
+{
+	write_u16_le(page + 16, v);
+}
+
+static uint16_t leaf_var_frag(const uint8_t *page)
+{
+	return read_u16_le(page + 18);
+}
+
+static void leaf_var_set_frag(uint8_t *page, uint16_t v)
+{
+	write_u16_le(page + 18, v);
+}
+
+static const uint8_t *leaf_var_slot_c(const uint8_t *page, uint16_t i)
+{
+	return page + LEAF_VAR_DIR_BASE + (size_t)i * LEAF_VAR_SLOT_SIZE;
+}
+
+static uint8_t *leaf_var_slot(uint8_t *page, uint16_t i)
+{
+	return page + LEAF_VAR_DIR_BASE + (size_t)i * LEAF_VAR_SLOT_SIZE;
+}
+
+static int64_t leaf_var_get_key(const uint8_t *page, uint16_t i)
+{
+	return read_i64_le(leaf_var_slot_c(page, i));
+}
+
+static uint16_t leaf_var_get_off(const uint8_t *page, uint16_t i)
+{
+	return read_u16_le(leaf_var_slot_c(page, i) + 8);
+}
+
+static uint16_t leaf_var_get_len(const uint8_t *page, uint16_t i)
+{
+	return read_u16_le(leaf_var_slot_c(page, i) + 10);
+}
+
+static void leaf_var_set_slot(uint8_t *page, uint16_t i, int64_t key, uint16_t off, uint16_t len)
+{
+	uint8_t *s = leaf_var_slot(page, i);
+	write_i64_le(s, key);
+	write_u16_le(s + 8, off);
+	write_u16_le(s + 10, len);
+}
+
+static uint16_t leaf_var_used_bytes(const uint8_t *page)
+{
+	return (uint16_t)((uint32_t)node_get_num_keys(page) * LEAF_VAR_SLOT_SIZE + leaf_var_payload_used(page));
+}
+
+static uint16_t leaf_var_total_free(const uint8_t *page)
+{
+	return (uint16_t)(LEAF_VAR_USABLE - leaf_var_used_bytes(page));
+}
+
+static uint16_t leaf_var_contig_free(const uint8_t *page)
+{
+	return (uint16_t)(leaf_var_total_free(page) - leaf_var_frag(page));
+}
+
+static uint16_t leaf_var_low_water(const uint8_t *page)
+{
+	return (uint16_t)(VLC_BTREE_PAGE_SIZE - ((uint32_t)leaf_var_payload_used(page) + leaf_var_frag(page)));
+}
+
+static uint16_t leaf_var_lower_bound(const uint8_t *page, int64_t key)
+{
+	uint16_t low = 0, high = node_get_num_keys(page);
+	while (low < high)
+	{
+		uint16_t mid = (uint16_t)(low + ((high - low) / 2U));
+		if (leaf_var_get_key(page, mid) < key)
+			low = (uint16_t)(mid + 1U);
+		else
+			high = mid;
+	}
+	return low;
+}
+
+static void leaf_var_compact(uint8_t *page)
+{
+	uint8_t tmp[VLC_BTREE_PAGE_SIZE];
+	uint16_t n = node_get_num_keys(page), i;
+	uint32_t top = VLC_BTREE_PAGE_SIZE;
+	memcpy(tmp, page, VLC_BTREE_PAGE_SIZE);
+	for (i = 0; i < n; i++)
+	{
+		uint16_t len = leaf_var_get_len(tmp, i);
+		top -= len;
+		memcpy(page + top, tmp + leaf_var_get_off(tmp, i), len);
+		leaf_var_set_slot(page, i, leaf_var_get_key(tmp, i), (uint16_t)top, len);
+	}
+	leaf_var_set_frag(page, 0);
+}
+
+static void leaf_var_place(uint8_t *page, uint16_t pos, int64_t key, const void *rec, uint16_t len)
+{
+	uint16_t n = node_get_num_keys(page);
+	uint16_t off;
+	if (pos < n)
+		memmove(leaf_var_slot(page, pos + 1U), leaf_var_slot(page, pos), (size_t)(n - pos) * LEAF_VAR_SLOT_SIZE);
+	off = (uint16_t)(leaf_var_low_water(page) - len);
+	if (len > 0)
+		memcpy(page + off, rec, len);
+	leaf_var_set_slot(page, pos, key, off, len);
+	node_set_num_keys(page, (uint16_t)(n + 1U));
+	leaf_var_set_payload_used(page, (uint16_t)(leaf_var_payload_used(page) + len));
+}
+
+static void leaf_var_remove_cell(uint8_t *page, uint16_t pos)
+{
+	uint16_t n = node_get_num_keys(page);
+	uint16_t len = leaf_var_get_len(page, pos);
+	if (pos < (uint16_t)(n - 1U))
+		memmove(leaf_var_slot(page, pos), leaf_var_slot(page, pos + 1U),
+				(size_t)(n - pos - 1U) * LEAF_VAR_SLOT_SIZE);
+	node_set_num_keys(page, (uint16_t)(n - 1U));
+	leaf_var_set_payload_used(page, (uint16_t)(leaf_var_payload_used(page) - len));
+	leaf_var_set_frag(page, (uint16_t)(leaf_var_frag(page) + len));
+}
+
 const char *vlc_btree_GetVersion(void)
 {
 	return PACKAGE_VERSION;
@@ -1065,7 +1263,7 @@ vlc_btree_err_t vlc_btree_open(vlc_btree_t **out_tree, const char *path, uint32_
 	tree->fp = fopen(path, "r+b");
 	if (tree->fp == NULL)
 	{
-		if (record_size == 0 || record_size > VLC_BTREE_MAX_RECORD_SIZE)
+		if (record_size > VLC_BTREE_MAX_RECORD_SIZE)
 		{
 			mutex_destroy(&tree->lock);
 			free(tree);
@@ -1160,6 +1358,13 @@ vlc_btree_err_t vlc_btree_insert(vlc_btree_t *tree, int64_t key, const void *rec
 	if (tree == NULL || record == NULL)
 		return VLC_BTREE_ERR_PARAM;
 	mutex_lock(&tree->lock);
+
+	if (tree->record_size == 0)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_MODE;
+	}
+
 	if (tree->root_page == 0)
 	{
 		if ((err = pager_alloc_page(tree, &leaf_page)) != VLC_BTREE_OK)
@@ -1267,6 +1472,13 @@ vlc_btree_err_t vlc_btree_find(vlc_btree_t *tree, int64_t key, void *out_record)
 	if (tree == NULL || out_record == NULL)
 		return VLC_BTREE_ERR_PARAM;
 	mutex_lock(&tree->lock);
+
+	if (tree->record_size == 0)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_MODE;
+	}
+
 	if (tree->root_page == 0)
 	{
 		mutex_unlock(&tree->lock);
@@ -1295,33 +1507,63 @@ vlc_btree_err_t vlc_btree_delete(vlc_btree_t *tree, int64_t key)
 	uint32_t leaf_page = 0;
 	vlc_btree_err_t err;
 	uint16_t num_keys, pos;
+
 	if (tree == NULL)
 		return VLC_BTREE_ERR_PARAM;
+
 	mutex_lock(&tree->lock);
+
 	if (tree->root_page == 0)
 	{
 		mutex_unlock(&tree->lock);
 		return VLC_BTREE_ERR_NOT_FOUND;
 	}
+
 	if ((err = tree_find_leaf(tree, key, &leaf_page, leaf_buf)) != VLC_BTREE_OK)
 	{
 		mutex_unlock(&tree->lock);
 		return err;
 	}
+
 	num_keys = node_get_num_keys(leaf_buf);
-	pos = leaf_lower_bound(leaf_buf, tree->record_size, key);
-	if (pos >= num_keys || leaf_get_key(leaf_buf, tree->record_size, pos) != key)
+
+	if (tree->record_size == 0)
+		pos = leaf_var_lower_bound(leaf_buf, key);
+	else
+		pos = leaf_lower_bound(leaf_buf, tree->record_size, key);
+
+	if (pos >= num_keys)
 	{
 		mutex_unlock(&tree->lock);
 		return VLC_BTREE_ERR_NOT_FOUND;
 	}
-	leaf_remove_cell(leaf_buf, tree->record_size, pos);
+
+	if (tree->record_size == 0)
+	{
+		if (leaf_var_get_key(leaf_buf, pos) != key)
+		{
+			mutex_unlock(&tree->lock);
+			return VLC_BTREE_ERR_NOT_FOUND;
+		}
+		leaf_var_remove_cell(leaf_buf, pos);
+	}
+	else
+	{
+		if (leaf_get_key(leaf_buf, tree->record_size, pos) != key)
+		{
+			mutex_unlock(&tree->lock);
+			return VLC_BTREE_ERR_NOT_FOUND;
+		}
+		leaf_remove_cell(leaf_buf, tree->record_size, pos);
+	}
+
 	if ((err = tree_rebalance_leaf(tree, leaf_page, leaf_buf)) == VLC_BTREE_OK)
 	{
 		if (tree->num_records > 0)
 			tree->num_records--;
 		err = pager_write_header(tree);
 	}
+
 	mutex_unlock(&tree->lock);
 	return err;
 }
@@ -1391,6 +1633,13 @@ vlc_btree_err_t vlc_btree_update(vlc_btree_t *tree, int64_t key, const void *rec
 	if (tree == NULL || record == NULL)
 		return VLC_BTREE_ERR_PARAM;
 	mutex_lock(&tree->lock);
+
+	if (tree->record_size == 0)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_MODE;
+	}
+
 	if (tree->root_page == 0)
 	{
 		mutex_unlock(&tree->lock);
@@ -1654,12 +1903,127 @@ vlc_btree_err_t vlc_btree_cursor_current(vlc_btree_cursor_t *cursor, int64_t *ou
 	if (!cursor->valid)
 	{
 		mutex_unlock(&cursor->tree->lock);
+		if (cursor->tree->record_size == 0)
+		{
+			mutex_unlock(&cursor->tree->lock);
+			return VLC_BTREE_ERR_MODE;
+		}
 		return VLC_BTREE_ERR_EOF;
 	}
 	if (out_key != NULL)
 		*out_key = leaf_get_key(cursor->page_buf, cursor->tree->record_size, cursor->curr_index);
 	if (out_record != NULL)
 		memcpy(out_record, leaf_cell_cptr(cursor->page_buf, cursor->tree->record_size, cursor->curr_index) + KEY_SIZE, cursor->tree->record_size);
+	mutex_unlock(&cursor->tree->lock);
+	return VLC_BTREE_OK;
+}
+
+vlc_btree_err_t vlc_btree_update_var(vlc_btree_t *tree, int64_t key, const void *record, uint32_t len)
+{
+	uint8_t leaf_buf[VLC_BTREE_PAGE_SIZE];
+	uint32_t leaf_page = 0;
+	vlc_btree_err_t err;
+	uint16_t num_keys, pos, old_len;
+
+	if (tree == NULL || (record == NULL && len != 0))
+		return VLC_BTREE_ERR_PARAM;
+	if (len > VLC_BTREE_VAR_MAX_RECORD)
+		return VLC_BTREE_ERR_TOO_BIG;
+
+	mutex_lock(&tree->lock);
+
+	if (tree->record_size != 0)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_MODE;
+	}
+
+	if (tree->root_page == 0)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_NOT_FOUND;
+	}
+
+	if ((err = tree_find_leaf(tree, key, &leaf_page, leaf_buf)) != VLC_BTREE_OK)
+	{
+		mutex_unlock(&tree->lock);
+		return err;
+	}
+
+	num_keys = node_get_num_keys(leaf_buf);
+	pos = leaf_var_lower_bound(leaf_buf, key);
+
+	if (pos >= num_keys || leaf_var_get_key(leaf_buf, pos) != key)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_NOT_FOUND;
+	}
+
+	old_len = leaf_var_get_len(leaf_buf, pos);
+
+	if (len != old_len)
+	{
+		leaf_var_remove_cell(leaf_buf, pos);
+		if (leaf_var_contig_free(leaf_buf) < len && leaf_var_total_free(leaf_buf) >= len)
+			leaf_var_compact(leaf_buf);
+		if (leaf_var_contig_free(leaf_buf) < len)
+		{
+			leaf_var_place(leaf_buf, pos, key, record, old_len);
+			mutex_unlock(&tree->lock);
+			return VLC_BTREE_ERR_TOO_BIG;
+		}
+		leaf_var_place(leaf_buf, pos, key, record, len);
+	}
+	else
+	{
+		uint16_t off = leaf_var_get_off(leaf_buf, pos);
+		if (len > 0)
+			memcpy(leaf_buf + off, record, len);
+	}
+
+	err = pager_write_page(tree, leaf_page, leaf_buf);
+	mutex_unlock(&tree->lock);
+	return err;
+}
+
+vlc_btree_err_t vlc_btree_cursor_current_var(vlc_btree_cursor_t *cursor, int64_t *out_key, void *out_record, uint32_t cap, uint32_t *out_len)
+{
+	uint16_t len;
+
+	if (cursor == NULL || out_len == NULL)
+		return VLC_BTREE_ERR_PARAM;
+
+	mutex_lock(&cursor->tree->lock);
+
+	if (cursor->tree->record_size != 0)
+	{
+		mutex_unlock(&cursor->tree->lock);
+		return VLC_BTREE_ERR_MODE;
+	}
+
+	if (!cursor->valid)
+	{
+		mutex_unlock(&cursor->tree->lock);
+		return VLC_BTREE_ERR_EOF;
+	}
+
+	if (out_key != NULL)
+		*out_key = leaf_var_get_key(cursor->page_buf, cursor->curr_index);
+
+	len = leaf_var_get_len(cursor->page_buf, cursor->curr_index);
+
+	if (out_record != NULL)
+	{
+		if (cap < (uint32_t)len)
+		{
+			*out_len = len;
+			mutex_unlock(&cursor->tree->lock);
+			return VLC_BTREE_ERR_TOO_SMALL;
+		}
+		memcpy(out_record, cursor->page_buf + leaf_var_get_off(cursor->page_buf, cursor->curr_index), len);
+	}
+
+	*out_len = len;
 	mutex_unlock(&cursor->tree->lock);
 	return VLC_BTREE_OK;
 }
@@ -1678,4 +2042,265 @@ vlc_btree_err_t vlc_btree_inspect(vlc_btree_t *tree, vlc_btree_inspect_cb cb, vo
 	err = tree_inspect_node(tree, tree->root_page, 0, cb, user_data);
 	mutex_unlock(&tree->lock);
 	return err;
+}
+
+vlc_btree_err_t vlc_btree_insert_var(vlc_btree_t *tree, int64_t key, const void *record, uint32_t len)
+{
+	uint8_t leaf_buf[VLC_BTREE_PAGE_SIZE];
+	uint32_t leaf_page = 0;
+	vlc_btree_err_t err;
+	uint16_t num_keys, pos;
+	if (tree == NULL || (record == NULL && len != 0))
+		return VLC_BTREE_ERR_PARAM;
+	if (len > VLC_BTREE_VAR_MAX_RECORD)
+		return VLC_BTREE_ERR_TOO_BIG;
+	mutex_lock(&tree->lock);
+	if (tree->record_size != 0)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_MODE;
+	}
+	if (tree->root_page == 0)
+	{
+		if ((err = pager_alloc_page(tree, &leaf_page)) != VLC_BTREE_OK)
+		{
+			mutex_unlock(&tree->lock);
+			return err;
+		}
+		leaf_init(leaf_buf, 1, 0);
+		leaf_var_place(leaf_buf, 0, key, record, (uint16_t)len);
+		tree->root_page = leaf_page;
+		tree->num_records = 1;
+		if ((err = pager_write_page(tree, leaf_page, leaf_buf)) == VLC_BTREE_OK)
+			err = pager_write_header(tree);
+		mutex_unlock(&tree->lock);
+		return err;
+	}
+	if ((err = tree_find_leaf(tree, key, &leaf_page, leaf_buf)) != VLC_BTREE_OK)
+	{
+		mutex_unlock(&tree->lock);
+		return err;
+	}
+	num_keys = node_get_num_keys(leaf_buf);
+	pos = leaf_var_lower_bound(leaf_buf, key);
+	if (pos < num_keys && leaf_var_get_key(leaf_buf, pos) == key)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_DUPLICATE;
+	}
+	if (leaf_var_contig_free(leaf_buf) < (uint16_t)len && leaf_var_total_free(leaf_buf) >= (uint16_t)len)
+		leaf_var_compact(leaf_buf);
+
+	if (leaf_var_contig_free(leaf_buf) < (uint16_t)len)
+	{
+		uint16_t total_k = (uint16_t)(num_keys + 1U);
+		var_cell_t *tmp = (var_cell_t *)malloc((size_t)total_k * sizeof(var_cell_t));
+		uint8_t new_leaf_buf[VLC_BTREE_PAGE_SIZE];
+		uint32_t new_leaf_page = 0;
+		uint32_t old_next = leaf_get_next(leaf_buf);
+		uint16_t i, split_idx = 0;
+		size_t acc = 0, half = 0;
+		int64_t promoted_key;
+
+		if (tmp == NULL)
+		{
+			mutex_unlock(&tree->lock);
+			return VLC_BTREE_ERR_NOMEM;
+		}
+
+		// 1. Copy the existing cells into the temporary [storage/location]
+		for (i = 0; i < num_keys; i++)
+		{
+			tmp[i].key = leaf_var_get_key(leaf_buf, i);
+			tmp[i].len = leaf_var_get_len(leaf_buf, i);
+			tmp[i].payload = leaf_buf + leaf_var_get_off(leaf_buf, i);
+		}
+
+		// 2. Insert the new cell at the ordered position 'pos'
+		for (i = total_k - 1; i > pos; i--)
+			tmp[i] = tmp[i - 1];
+		tmp[pos].key = key;
+		tmp[pos].len = (uint16_t)len;
+		tmp[pos].payload = (const uint8_t *)record;
+
+		// 3. Calculate the split point: accumulate bytes up to half of the total cost
+		for (i = 0; i < total_k; i++)
+			half += (size_t)LEAF_VAR_SLOT_SIZE + tmp[i].len;
+		half /= 2;
+		acc = 0;
+		for (i = 0; i < total_k; i++)
+		{
+			acc += (size_t)LEAF_VAR_SLOT_SIZE + tmp[i].len;
+			if (acc >= half)
+			{
+				split_idx = (uint16_t)(i + 1);
+				break;
+			}
+		}
+		// Safety: Never split into 0 or total_k
+		if (split_idx == 0)
+			split_idx = 1;
+		if (split_idx == total_k)
+			split_idx = (uint16_t)(total_k - 1);
+
+		// 4. Allocate the new page
+		if ((err = pager_alloc_page(tree, &new_leaf_page)) != VLC_BTREE_OK)
+		{
+			free(tmp);
+			mutex_unlock(&tree->lock);
+			return err;
+		}
+
+		// 5. Rebuild the left leaf (clear directory, preserve page identity)
+		memset(leaf_buf + LEAF_VAR_DIR_BASE, 0, LEAF_VAR_USABLE);
+		leaf_var_set_payload_used(leaf_buf, 0);
+		leaf_var_set_frag(leaf_buf, 0);
+		node_set_num_keys(leaf_buf, 0);
+		leaf_init(leaf_buf, 0, node_get_parent(leaf_buf));
+
+		// 6. Initialize the right leaf
+		leaf_init(new_leaf_buf, 0, node_get_parent(leaf_buf));
+
+		// 7. Initialize the right leaf
+		for (i = 0; i < split_idx; i++)
+			leaf_var_place(leaf_buf, i, tmp[i].key, tmp[i].payload, tmp[i].len);
+		for (i = split_idx; i < total_k; i++)
+			leaf_var_place(new_leaf_buf, (uint16_t)(i - split_idx), tmp[i].key, tmp[i].payload, tmp[i].len);
+
+		// 8. Update the links next/prev
+		leaf_set_next(leaf_buf, new_leaf_page);
+		leaf_set_prev(new_leaf_buf, leaf_page);
+		leaf_set_next(new_leaf_buf, old_next);
+		if (old_next != 0)
+		{
+			uint8_t nb[VLC_BTREE_PAGE_SIZE];
+			if (pager_read_page(tree, old_next, nb) == VLC_BTREE_OK)
+			{
+				leaf_set_prev(nb, new_leaf_page);
+				pager_write_page(tree, old_next, nb);
+			}
+		}
+
+		promoted_key = tmp[split_idx].key;
+		free(tmp);
+
+		// 9. Write both leaves
+		if ((err = pager_write_page(tree, leaf_page, leaf_buf)) != VLC_BTREE_OK ||
+			(err = pager_write_page(tree, new_leaf_page, new_leaf_buf)) != VLC_BTREE_OK)
+		{
+			mutex_unlock(&tree->lock);
+			return err;
+		}
+
+		// 10. Insert into parent (create a new root if necessary)
+		if ((err = tree_insert_in_parent(tree, leaf_page, promoted_key, new_leaf_page)) == VLC_BTREE_OK)
+		{
+			tree->num_records++;
+			err = pager_write_header(tree);
+		}
+		mutex_unlock(&tree->lock);
+		return err;
+	}
+
+	leaf_var_place(leaf_buf, pos, key, record, (uint16_t)len);
+	if ((err = pager_write_page(tree, leaf_page, leaf_buf)) == VLC_BTREE_OK)
+	{
+		tree->num_records++;
+		err = pager_write_header(tree);
+	}
+	mutex_unlock(&tree->lock);
+	return err;
+}
+
+vlc_btree_err_t vlc_btree_find_var(vlc_btree_t *tree, int64_t key, void *out_record, uint32_t cap, uint32_t *out_len)
+{
+	uint8_t leaf_buf[VLC_BTREE_PAGE_SIZE];
+	uint32_t leaf_page = 0;
+	vlc_btree_err_t err;
+	uint16_t num_keys, pos, len;
+	if (tree == NULL || out_record == NULL || out_len == NULL)
+		return VLC_BTREE_ERR_PARAM;
+	mutex_lock(&tree->lock);
+	if (tree->record_size != 0)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_MODE;
+	}
+	if (tree->root_page == 0)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_NOT_FOUND;
+	}
+	if ((err = tree_find_leaf(tree, key, &leaf_page, leaf_buf)) != VLC_BTREE_OK)
+	{
+		mutex_unlock(&tree->lock);
+		return err;
+	}
+	num_keys = node_get_num_keys(leaf_buf);
+	pos = leaf_var_lower_bound(leaf_buf, key);
+	if (pos >= num_keys || leaf_var_get_key(leaf_buf, pos) != key)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_NOT_FOUND;
+	}
+	len = leaf_var_get_len(leaf_buf, pos);
+	if (cap < (uint32_t)len)
+	{
+		*out_len = len;
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_TOO_SMALL;
+	}
+	memcpy(out_record, leaf_buf + leaf_var_get_off(leaf_buf, pos), len);
+	*out_len = len;
+	mutex_unlock(&tree->lock);
+	return VLC_BTREE_OK;
+}
+
+vlc_btree_err_t vlc_btree_record_len(vlc_btree_t *tree, int64_t key, uint32_t *out_len)
+{
+	uint8_t leaf_buf[VLC_BTREE_PAGE_SIZE];
+	uint32_t leaf_page = 0;
+	vlc_btree_err_t err;
+	uint16_t num_keys, pos;
+	if (tree == NULL || out_len == NULL)
+		return VLC_BTREE_ERR_PARAM;
+	mutex_lock(&tree->lock);
+	if (tree->root_page == 0)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_NOT_FOUND;
+	}
+	if ((err = tree_find_leaf(tree, key, &leaf_page, leaf_buf)) != VLC_BTREE_OK)
+	{
+		mutex_unlock(&tree->lock);
+		return err;
+	}
+	num_keys = node_get_num_keys(leaf_buf);
+	pos = (tree->record_size != 0) ? leaf_lower_bound(leaf_buf, tree->record_size, key)
+								   : leaf_var_lower_bound(leaf_buf, key);
+	if (pos >= num_keys)
+	{
+		mutex_unlock(&tree->lock);
+		return VLC_BTREE_ERR_NOT_FOUND;
+	}
+	if (tree->record_size != 0)
+	{
+		if (leaf_get_key(leaf_buf, tree->record_size, pos) != key)
+		{
+			mutex_unlock(&tree->lock);
+			return VLC_BTREE_ERR_NOT_FOUND;
+		}
+		*out_len = tree->record_size;
+	}
+	else
+	{
+		if (leaf_var_get_key(leaf_buf, pos) != key)
+		{
+			mutex_unlock(&tree->lock);
+			return VLC_BTREE_ERR_NOT_FOUND;
+		}
+		*out_len = leaf_var_get_len(leaf_buf, pos);
+	}
+	mutex_unlock(&tree->lock);
+	return VLC_BTREE_OK;
 }

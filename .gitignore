@@ -66,3 +66,7 @@ vgcore.*
 *.obj
 *.exp
 *.pdb
+
+# Variable-length example
+/examples/c/varlen/example_varlen
+/tests/test_varlen

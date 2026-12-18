@@ -1,0 +1,112 @@
+\chapter{Record a Lunghezza Variabile con Slotted Pages}
+
+Nei capitoli precedenti abbiamo implementato un B+Tree con record a \textbf{lunghezza fissa}: ogni record occupa esattamente \texttt{record\_size} byte, e il numero massimo di chiavi per foglia è calcolato come:
+\[
+\text{leaf\_max\_keys} = \left\lfloor \frac{4096 - 16}{8 + \text{record\_size}} \right\rfloor
+\]
+
+Questo approccio è semplice e veloce, ma ha due limiti:
+\begin{enumerate}
+    \item \textbf{Spreco di spazio}: se i record sono piccoli (es. 20 byte), una foglia può contenerne molti (fino a 136), ma se sono grandi (es. 200 byte), ne contiene pochi (20).
+    \item \textbf{Flessibilità}: non possiamo memorizzare record di dimensioni diverse nello stesso albero.
+\end{enumerate}
+
+In questo capitolo implementiamo il supporto per \textbf{record a lunghezza variabile} usando le \textbf{slotted pages} (pagine a slot), la stessa tecnica usata da SQLite e molti database relazionali.
+
+\section{Formato v2: VLCBTR02}
+
+Per distinguere i file a lunghezza fissa da quelli variabili, introduciamo un nuovo \textbf{magic number}:
+\begin{itemize}
+    \item \texttt{VLCBTR01}: formato fisso (record\_size > 0)
+    \item \texttt{VLCBTR02}: formato variabile (record\_size == 0)
+\end{itemize}
+
+La funzione \texttt{vlc\_btree\_open} accetta \texttt{record\_size = 0} per creare un albero variabile, e il magic viene scritto nell'header (pagina 0, offset 0).
+
+\section{Layout della Foglia Slotted (4096 byte)}
+
+\begin{center}
+\begin{tabular}{|c|c|p{9.5cm}|}
+\hline
+\textbf{Offset} & \textbf{Dimensione} & \textbf{Campo} \\
+\hline
+0 & 1 byte & \texttt{node\_type}: 2 = Nodo Foglia \\
+1 & 1 byte & \texttt{is\_root} \\
+2 & 2 byte & \texttt{num\_keys} \\
+4 & 4 byte & \texttt{parent\_page} \\
+8 & 4 byte & \texttt{next\_leaf} \\
+12 & 4 byte & \texttt{prev\_leaf} \\
+16 & 2 byte & \texttt{payload\_used} (byte totali dei payload vivi) \\
+18 & 2 byte & \texttt{frag} (byte persi in buchi) \\
+20 & 12 $\times$ n & \textbf{Slot directory} (cresce in avanti) \\
+\hline
+\end{tabular}
+\end{center}
+
+Ogni slot occupa \textbf{12 byte}:
+\begin{itemize}
+    \item \texttt{key} (i64, 8 byte): la chiave
+    \item \texttt{off} (u16, 2 byte): offset assoluto del payload nella pagina
+    \item \texttt{len} (u16, 2 byte): lunghezza del record
+\end{itemize}
+
+I \textbf{payload} sono impacchettati dalla fine della pagina (4096) verso il basso, crescendo all'indietro. Lo spazio libero contiguo si trova tra la fine della directory e l'inizio dei payload (\texttt{low\_water}).
+
+\section{Formule Chiave}
+
+\begin{align*}
+\text{USABLE} &= 4096 - 20 = 4076 \\
+\text{total\_free} &= \text{USABLE} - 12 \times n - \text{payload\_used} \\
+\text{contig\_free} &= \text{total\_free} - \text{frag} \\
+\text{MAX\_RECORD} &= \text{USABLE} - 12 = 4064 \\
+\text{UNDERFULL} &= \text{used\_bytes} < \text{USABLE}/2 = 2038
+\end{align*}
+
+\section{API per Record Variabili}
+
+Le funzioni classiche (\texttt{insert}, \texttt{find}, \texttt{update}) restano per i DB a taglia fissa. Aggiungiamo:
+
+\begin{lstlisting}[language=C]
+vlc_btree_err_t vlc_btree_insert_var(vlc_btree_t *tree, int64_t key,
+    const void *record, uint32_t len);
+vlc_btree_err_t vlc_btree_find_var(vlc_btree_t *tree, int64_t key,
+    void *out_record, uint32_t cap, uint32_t *out_len);
+vlc_btree_err_t vlc_btree_update_var(vlc_btree_t *tree, int64_t key,
+    const void *record, uint32_t len);
+vlc_btree_err_t vlc_btree_record_len(vlc_btree_t *tree, int64_t key,
+    uint32_t *out_len);
+vlc_btree_err_t vlc_btree_cursor_current_var(vlc_btree_cursor_t *cursor,
+    int64_t *out_key, void *out_record, uint32_t cap, uint32_t *out_len);
+\end{lstlisting}
+
+\section{Operazioni}
+
+\subsection{Insert}
+Se \texttt{contig\_free} $\geq$ \texttt{len}, il payload viene scritto a \texttt{low\_water} - \texttt{len} e un nuovo slot viene inserito nella directory in posizione ordinata. Se \texttt{contig\_free} $<$ \texttt{len} $\leq$ \texttt{total\_free}, si esegue una \textbf{compattazione} (ricopia i payload vivi in cima, \texttt{frag = 0}) e poi si inserisce. Se \texttt{len} $>$ \texttt{total\_free}, si esegue lo \textbf{split}.
+
+\subsection{Split a Byte}
+A differenza del caso fisso (split per numero di chiavi), qui accumuliamo \texttt{12 + len} per ogni cella fino a metà del costo totale, e ricostruiamo entrambe le foglie da zero usando \texttt{leaf\_var\_place}.
+
+\subsection{Delete e Rebalance}
+La delete rimuove lo slot e marca i byte come frammentazione (\texttt{frag += len}). Il rebalance controlla se la foglia è \texttt{underfull} (\texttt{used\_bytes} $<$ \texttt{USABLE}/2) e tenta borrow/merge con i fratelli, sempre in termini di byte.
+
+\section{Esempio d'Uso}
+
+\begin{lstlisting}[language=C]
+vlc_btree_t *t = NULL;
+vlc_btree_open(&t, "varlen.db", 0);  // 0 = variabile
+
+const char *msg = "Hello, variable world!";
+vlc_btree_insert_var(t, 42, msg, strlen(msg));
+
+char buf[256];
+uint32_t len;
+vlc_btree_find_var(t, 42, buf, sizeof(buf), &len);
+printf("Got %u bytes: \%.*s\n", len, len, buf);
+
+vlc_btree_close(t);
+\end{lstlisting}
+
+\section{Limiti del Passo 1}
+
+In questa implementazione (passo 1), un record deve stare in una singola pagina (max 4064 byte). Nel \textbf{capitolo 11} aggiungeremo le \textbf{catene di overflow} per record più grandi.

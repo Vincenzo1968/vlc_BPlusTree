@@ -52,7 +52,10 @@ extern "C"
 		VLC_BTREE_ERR_FORMAT = -4,
 		VLC_BTREE_ERR_NOT_FOUND = -5,
 		VLC_BTREE_ERR_DUPLICATE = -6,
-		VLC_BTREE_ERR_EOF = -7
+		VLC_BTREE_ERR_EOF = -7,
+		VLC_BTREE_ERR_TOO_SMALL = -8,
+		VLC_BTREE_ERR_MODE = -9,
+		VLC_BTREE_ERR_TOO_BIG = -10
 	} vlc_btree_err_t;
 
 	typedef struct vlc_btree vlc_btree_t;
@@ -103,6 +106,12 @@ extern "C"
 	VLC_BTREE_API vlc_btree_err_t vlc_btree_cursor_next(vlc_btree_cursor_t *cursor);
 	VLC_BTREE_API vlc_btree_err_t vlc_btree_cursor_prev(vlc_btree_cursor_t *cursor);
 	VLC_BTREE_API vlc_btree_err_t vlc_btree_cursor_current(vlc_btree_cursor_t *cursor, int64_t *out_key, void *out_record);
+
+	VLC_BTREE_API vlc_btree_err_t vlc_btree_insert_var(vlc_btree_t *tree, int64_t key, const void *record, uint32_t len);
+	VLC_BTREE_API vlc_btree_err_t vlc_btree_find_var(vlc_btree_t *tree, int64_t key, void *out_record, uint32_t cap, uint32_t *out_len);
+	VLC_BTREE_API vlc_btree_err_t vlc_btree_record_len(vlc_btree_t *tree, int64_t key, uint32_t *out_len);
+	VLC_BTREE_API vlc_btree_err_t vlc_btree_update_var(vlc_btree_t *tree, int64_t key, const void *record, uint32_t len);
+	VLC_BTREE_API vlc_btree_err_t vlc_btree_cursor_current_var(vlc_btree_cursor_t *cursor, int64_t *out_key, void *out_record, uint32_t cap, uint32_t *out_len);
 
 	VLC_BTREE_API vlc_btree_err_t vlc_btree_inspect(vlc_btree_t *tree, vlc_btree_inspect_cb cb, void *user_data);
 
