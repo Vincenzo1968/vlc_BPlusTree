@@ -97,6 +97,13 @@ struct vlc_btree_cursor
 	uint8_t page_buf[VLC_BTREE_PAGE_SIZE];
 };
 
+typedef struct
+{
+	int64_t key;
+	uint16_t len;
+	const uint8_t *payload;
+} var_cell_t;
+
 static uint32_t leaf_get_prev(const uint8_t *page);
 static vlc_btree_err_t tree_inspect_node(vlc_btree_t *tree, uint32_t page_num, uint32_t level, vlc_btree_inspect_cb cb, void *user_data);
 
@@ -1929,11 +1936,118 @@ vlc_btree_err_t vlc_btree_insert_var(vlc_btree_t *tree, int64_t key, const void 
 	}
 	if (leaf_var_contig_free(leaf_buf) < (uint16_t)len && leaf_var_total_free(leaf_buf) >= (uint16_t)len)
 		leaf_var_compact(leaf_buf);
+
 	if (leaf_var_contig_free(leaf_buf) < (uint16_t)len)
 	{
+		uint16_t total_k = (uint16_t)(num_keys + 1U);
+		var_cell_t *tmp = (var_cell_t *)malloc((size_t)total_k * sizeof(var_cell_t));
+		uint8_t new_leaf_buf[VLC_BTREE_PAGE_SIZE];
+		uint32_t new_leaf_page = 0;
+		uint32_t old_next = leaf_get_next(leaf_buf);
+		uint16_t i, split_idx = 0;
+		size_t acc = 0, half = 0;
+		int64_t promoted_key;
+
+		if (tmp == NULL)
+		{
+			mutex_unlock(&tree->lock);
+			return VLC_BTREE_ERR_NOMEM;
+		}
+
+		// 1. Copy the existing cells into the temporary [storage/location]
+		for (i = 0; i < num_keys; i++)
+		{
+			tmp[i].key = leaf_var_get_key(leaf_buf, i);
+			tmp[i].len = leaf_var_get_len(leaf_buf, i);
+			tmp[i].payload = leaf_buf + leaf_var_get_off(leaf_buf, i);
+		}
+
+		// 2. Insert the new cell at the ordered position 'pos'
+		for (i = total_k - 1; i > pos; i--)
+			tmp[i] = tmp[i - 1];
+		tmp[pos].key = key;
+		tmp[pos].len = (uint16_t)len;
+		tmp[pos].payload = (const uint8_t *)record;
+
+		// 3. Calculate the split point: accumulate bytes up to half of the total cost
+		for (i = 0; i < total_k; i++)
+			half += (size_t)LEAF_VAR_SLOT_SIZE + tmp[i].len;
+		half /= 2;
+		acc = 0;
+		for (i = 0; i < total_k; i++)
+		{
+			acc += (size_t)LEAF_VAR_SLOT_SIZE + tmp[i].len;
+			if (acc >= half)
+			{
+				split_idx = (uint16_t)(i + 1);
+				break;
+			}
+		}
+		// Safety: Never split into 0 or total_k
+		if (split_idx == 0)
+			split_idx = 1;
+		if (split_idx == total_k)
+			split_idx = (uint16_t)(total_k - 1);
+
+		// 4. Allocate the new page
+		if ((err = pager_alloc_page(tree, &new_leaf_page)) != VLC_BTREE_OK)
+		{
+			free(tmp);
+			mutex_unlock(&tree->lock);
+			return err;
+		}
+
+		// 5. Rebuild the left leaf (clear directory, preserve page identity)
+		memset(leaf_buf + LEAF_VAR_DIR_BASE, 0, LEAF_VAR_USABLE);
+		leaf_var_set_payload_used(leaf_buf, 0);
+		leaf_var_set_frag(leaf_buf, 0);
+		node_set_num_keys(leaf_buf, 0);
+		leaf_init(leaf_buf, 0, node_get_parent(leaf_buf));
+
+		// 6. Initialize the right leaf
+		leaf_init(new_leaf_buf, 0, node_get_parent(leaf_buf));
+
+		// 7. Initialize the right leaf
+		for (i = 0; i < split_idx; i++)
+			leaf_var_place(leaf_buf, i, tmp[i].key, tmp[i].payload, tmp[i].len);
+		for (i = split_idx; i < total_k; i++)
+			leaf_var_place(new_leaf_buf, (uint16_t)(i - split_idx), tmp[i].key, tmp[i].payload, tmp[i].len);
+
+		// 8. Update the links next/prev
+		leaf_set_next(leaf_buf, new_leaf_page);
+		leaf_set_prev(new_leaf_buf, leaf_page);
+		leaf_set_next(new_leaf_buf, old_next);
+		if (old_next != 0)
+		{
+			uint8_t nb[VLC_BTREE_PAGE_SIZE];
+			if (pager_read_page(tree, old_next, nb) == VLC_BTREE_OK)
+			{
+				leaf_set_prev(nb, new_leaf_page);
+				pager_write_page(tree, old_next, nb);
+			}
+		}
+
+		promoted_key = tmp[split_idx].key;
+		free(tmp);
+
+		// 9. Write both leaves
+		if ((err = pager_write_page(tree, leaf_page, leaf_buf)) != VLC_BTREE_OK ||
+			(err = pager_write_page(tree, new_leaf_page, new_leaf_buf)) != VLC_BTREE_OK)
+		{
+			mutex_unlock(&tree->lock);
+			return err;
+		}
+
+		// 10. Insert into parent (create a new root if necessary)
+		if ((err = tree_insert_in_parent(tree, leaf_page, promoted_key, new_leaf_page)) == VLC_BTREE_OK)
+		{
+			tree->num_records++;
+			err = pager_write_header(tree);
+		}
 		mutex_unlock(&tree->lock);
-		return VLC_BTREE_ERR_TOO_BIG; /* foglia piena: il 10c qui farà lo split */
+		return err;
 	}
+
 	leaf_var_place(leaf_buf, pos, key, record, (uint16_t)len);
 	if ((err = pager_write_page(tree, leaf_page, leaf_buf)) == VLC_BTREE_OK)
 	{
