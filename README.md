@@ -6,7 +6,7 @@
 ![Language](https://img.shields.io/badge/Language-C11-00599C.svg)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-lightgrey.svg)
 ![Dependencies](https://img.shields.io/badge/Dependencies-Zero%20(Optional%20GTK4)-orange.svg)
-![Release](https://img.shields.io/badge/release-v1.0.0-brightgreen.svg)
+![Release](https://img.shields.io/badge/release-v1.1.0-brightgreen.svg)
 
 **libvlcbtree** is a self-contained, thread-safe, disk-based **B+Tree** storage engine written in pure **C11** with zero mandatory external dependencies.
 
@@ -22,10 +22,12 @@ It features fixed **4096-byte page allocation**, portable **Little-Endian** bina
   * `vlc_btree_delete` (left/right sibling borrowing, node merging, root collapse, and Superblock free-list recycling)
   * `vlc_btree_cursor_*` (`first`, `last`, `seek`, `next`, `prev`) for $O(1)$-step sequential scans and range queries
   * `vlc_btree_inspect` pre-order structural traversal callback
+  * **Variable-Length Records (`record_size == 0`, `VLCBTR02`):** Slotted-page storage (`vlc_btree_insert_var`, `vlc_btree_find_var`, `vlc_btree_update_var`, `vlc_btree_record_len`, `vlc_btree_cursor_current_var`) with automatic page compaction, 2-way/3-way leaf splits, and byte-based rebalancing
 * **Thread-Safe Handle:** Per-instance locking via `pthread_mutex_t` (POSIX) or `CRITICAL_SECTION` (Windows), with zero global state.
 * **Interactive GTK4 Examples:**
   * `example_gtk4`: Real-time Cairo tree visualizer showing splits, redistribution, and merges.
   * `example_gtk4_grid`: Spreadsheet-style `GtkColumnView` data grid with CRUD dialogs and cursor range filtering.
+  * `example_gtk4_grid_varlen`: Variable-length `GtkColumnView` data grid storing dynamic `Name`, `Last Name`, `City`, and `EMail` fields.
 
 ## Building on Linux
 
@@ -33,7 +35,9 @@ It features fixed **4096-byte page allocation**, portable **Little-Endian** bina
 autoreconf -fi
 ./configure
 make -j4
-./examples/example_console
+make check
+./examples/c/console/fixedlen/example_console
+./examples/c/console/varlen/example_console_varlen
 ```
 
 If `pdflatex` is installed, `make` also builds the two PDF manuals in `docs/`:
