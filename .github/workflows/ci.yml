@@ -29,9 +29,14 @@ jobs:
           autoreconf -fi
           ./configure
           make -j$(nproc)
-      - name: Run Console Tests under Valgrind
+      - name: Run Test Suite, Valgrind and Distcheck
         run: |
-          ./libtool --mode=execute valgrind --leak-check=full --error-exitcode=1 ./examples/example_console
+          make check
+          ./libtool --mode=execute valgrind --leak-check=full --show-leak-kinds=all --error-exitcode=1 ./tests/test_fixedlen
+          ./libtool --mode=execute valgrind --leak-check=full --show-leak-kinds=all --error-exitcode=1 ./tests/test_varlen
+          ./libtool --mode=execute valgrind --leak-check=full --show-leak-kinds=all --error-exitcode=1 ./examples/c/console/fixedlen/example_console
+          ./libtool --mode=execute valgrind --leak-check=full --show-leak-kinds=all --error-exitcode=1 ./examples/c/console/varlen/example_console_varlen
+          make distcheck
 
   windows-msys2:
     runs-on: windows-latest
@@ -51,9 +56,11 @@ jobs:
             libtool
             pkg-config
             mingw-w64-ucrt-x86_64-gcc
-      - name: Configure, Build DLL and Run Windows Test
+      - name: Configure, Build DLL and Run Windows Tests
         run: |
           autoreconf -fi
           ./configure
           make -j$(nproc)
-          PATH="$PWD/src/.libs:$PATH" ./examples/.libs/example_console.exe
+          make check
+          PATH="$PWD/src/.libs:$PATH" ./examples/c/console/fixedlen/.libs/example_console.exe
+          PATH="$PWD/src/.libs:$PATH" ./examples/c/console/varlen/.libs/example_console_varlen.exe
